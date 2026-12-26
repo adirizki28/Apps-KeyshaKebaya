@@ -77,7 +77,20 @@ function LoginForm() {
       const {
         data: { user },
       } = await supabase.auth.getUser();
-      if (active && user) {
+      if (!active || !user) return;
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (!active) return;
+
+      if (profile?.role === "admin") {
+        router.replace("/admin");
+        router.refresh();
+      } else {
         router.replace(safeNext || "/");
       }
     }
@@ -99,13 +112,29 @@ function LoginForm() {
     setIsLoading(true);
     try {
       const supabase = createClient();
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data: authData, error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
 
-      if (error) {
-        setErrorMessage(mapLoginError(error.message));
+      if (error || !authData.user) {
+        setErrorMessage(mapLoginError(error?.message ?? ""));
+        return;
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", authData.user.id)
+        .maybeSingle();
+
+      if (profileError) {
+        console.log("[LoginPage] Gagal membaca profiles.role:", profileError);
+      }
+
+      if (profile?.role === "admin") {
+        router.replace("/admin");
+        router.refresh();
         return;
       }
 

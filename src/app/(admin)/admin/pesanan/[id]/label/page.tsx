@@ -1,0 +1,115 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { PrintLabelClient } from "@/components/admin/PrintLabelClient";
+import { requireAdmin } from "@/lib/auth/admin";
+import { formatCourierLabel } from "@/lib/order-utils";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+async function LabelContent({
+  paramsPromise,
+}: {
+  paramsPromise: Promise<{ id: string }>;
+}) {
+  await requireAdmin();
+  const { id } = await paramsPromise;
+  const admin = createAdminClient();
+
+  const { data: order } = await admin
+    .from("orders")
+    .select(
+      `
+      id,
+      order_number,
+      customer_name,
+      customer_phone,
+      shipping_address,
+      shipping_city,
+      shipping_province,
+      shipping_postal_code,
+      shipping_courier,
+      shipping_service,
+      tracking_number,
+      order_items ( product_name, quantity )
+    `
+    )
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!order) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-12 text-center">
+        <p className="text-h3 font-medium text-primary">
+          Pesanan tidak ditemukan
+        </p>
+        <Link
+          href="/admin/pesanan"
+          className="flex h-10 items-center justify-center bg-primary px-5 text-base text-primary-foreground"
+        >
+          Kembali
+        </Link>
+      </div>
+    );
+  }
+
+  const { courierLabel, serviceLabel } = formatCourierLabel(
+    order.shipping_courier,
+    order.shipping_service
+  );
+
+  const recipientAddress = [
+    order.shipping_address,
+    order.shipping_city,
+    order.shipping_province,
+    order.shipping_postal_code,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const items = (
+    (order.order_items as Array<{
+      product_name: string;
+      quantity: number;
+    }>) ?? []
+  ).map((i) => ({ name: i.product_name, quantity: i.quantity }));
+
+  return (
+    <PrintLabelClient
+      orderId={order.id}
+      orderNumber={order.order_number}
+      courierLabel={courierLabel || "Kurir"}
+      serviceLabel={serviceLabel}
+      trackingNumber={order.tracking_number ?? ""}
+      recipientName={order.customer_name}
+      recipientPhone={order.customer_phone}
+      recipientAddress={recipientAddress}
+      senderName={process.env.STORE_ORIGIN_NAME || "Keysha Kebaya"}
+      senderPhone={process.env.STORE_ORIGIN_PHONE || "-"}
+      senderAddress={
+        [
+          process.env.STORE_ORIGIN_ADDRESS,
+          process.env.STORE_ORIGIN_POSTAL_CODE ||
+            process.env.ORIGIN_POSTAL_CODE,
+        ]
+          .filter(Boolean)
+          .join(", ") || "Sukabumi, Jawa Barat"
+      }
+      items={items}
+    />
+  );
+}
+
+export default function AdminOrderLabelPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <div className="h-96 w-full animate-pulse bg-muted" />
+      }
+    >
+      <LabelContent paramsPromise={params} />
+    </Suspense>
+  );
+}
