@@ -7,6 +7,7 @@ import type { Address } from "@/types/database";
 export interface CheckoutAddressProps {
   address: Address | null;
   loading?: boolean;
+  isAuthenticated?: boolean;
 }
 
 function formatAddressLine(address: Address): string {
@@ -25,6 +26,7 @@ function formatAddressLine(address: Address): string {
 export function CheckoutAddress({
   address,
   loading = false,
+  isAuthenticated = true,
 }: CheckoutAddressProps) {
   return (
     <section className="flex w-full flex-col gap-2">
@@ -53,6 +55,25 @@ export function CheckoutAddress({
           </div>
           <p className="text-placeholder">{formatAddressLine(address)}</p>
         </div>
+      ) : !isAuthenticated ? (
+        <div className="flex flex-col gap-3 border border-border bg-background p-3">
+          <div className="flex items-start gap-2 text-base text-muted-foreground">
+            <MapPin
+              className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+              strokeWidth={1.5}
+            />
+            <p>
+              Silakan masuk terlebih dahulu untuk menggunakan atau menambahkan
+              alamat pengiriman.
+            </p>
+          </div>
+          <Link
+            href="/login?next=/checkout"
+            className="flex h-10 w-full items-center justify-center bg-primary px-4 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            Masuk untuk Isi Alamat
+          </Link>
+        </div>
       ) : (
         <div className="flex flex-col gap-3 border border-border bg-background p-3">
           <div className="flex items-start gap-2 text-base text-muted-foreground">
@@ -66,7 +87,7 @@ export function CheckoutAddress({
             </p>
           </div>
           <Link
-            href="/checkout/alamat/tambah"
+            href="/checkout/alamat/tambah?next=/checkout"
             className="flex h-10 w-full items-center justify-center bg-primary px-4 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
           >
             Tambah Alamat

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
@@ -69,6 +69,24 @@ function LoginForm() {
       : null
   );
 
+  // Jika user sudah login (mis. menekan Back), langsung arahkan keluar dari /login
+  useEffect(() => {
+    let active = true;
+    async function redirectIfAuthenticated() {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (active && user) {
+        router.replace(safeNext || "/");
+      }
+    }
+    void redirectIfAuthenticated();
+    return () => {
+      active = false;
+    };
+  }, [router, safeNext]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -91,7 +109,7 @@ function LoginForm() {
         return;
       }
 
-      router.push(safeNext);
+      router.replace(safeNext || "/");
       router.refresh();
     } catch {
       setErrorMessage("Terjadi kesalahan saat menghubungi server.");

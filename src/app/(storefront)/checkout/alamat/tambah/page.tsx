@@ -203,6 +203,8 @@ function TambahAlamatForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const editId = searchParams.get("id");
+  const nextParam = searchParams.get("next") ?? "/checkout";
+  const safeNext = nextParam.startsWith("/") ? nextParam : "/checkout";
 
   const [recipientName, setRecipientName] = useState("");
   const [phone, setPhone] = useState("");
@@ -245,7 +247,7 @@ function TambahAlamatForm() {
       if (!active) return;
 
       if (!user) {
-        router.replace("/login?next=/checkout/alamat/tambah");
+        router.replace(`/login?next=${encodeURIComponent(safeNext)}`);
         return;
       }
 
@@ -500,7 +502,7 @@ function TambahAlamatForm() {
       } = await supabase.auth.getUser();
 
       if (!user) {
-        router.replace("/login?next=/checkout/alamat/tambah");
+        router.replace(`/login?next=${encodeURIComponent(safeNext)}`);
         return;
       }
 
@@ -527,7 +529,7 @@ function TambahAlamatForm() {
         }
 
         toast.success("Alamat berhasil diperbarui");
-        router.push("/checkout");
+        router.replace(safeNext);
         return;
       }
 
@@ -560,7 +562,7 @@ function TambahAlamatForm() {
       }
 
       toast.success("Alamat berhasil disimpan");
-      router.push("/checkout");
+      router.replace(safeNext);
     } catch {
       toast.error("Terjadi kesalahan saat menyimpan alamat.");
     } finally {

@@ -29,6 +29,7 @@ function CheckoutContent() {
 
   const [address, setAddress] = useState<Address | null>(null);
   const [addressLoading, setAddressLoading] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   const [selectedShipping, setSelectedShipping] =
     useState<ShippingRateOption | null>(null);
@@ -61,38 +62,42 @@ function CheckoutContent() {
       setAddressLoading(true);
       try {
         const supabase = createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (!active) return;
+
+        if (!user) {
+          setIsAuthenticated(false);
+          setAddress(null);
+          return;
+        }
+
+        setIsAuthenticated(true);
 
         if (addressIdParam) {
           const { data } = await supabase
             .from("addresses")
             .select("*")
             .eq("id", addressIdParam)
+            .eq("user_id", user.id)
             .maybeSingle();
 
           if (!active) return;
           if (data) {
             setAddress(data as Address);
-            setAddressLoading(false);
             return;
           }
         }
 
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-
-        let query = supabase
+        const { data } = await supabase
           .from("addresses")
           .select("*")
+          .eq("user_id", user.id)
           .order("is_default", { ascending: false })
           .order("created_at", { ascending: false })
           .limit(1);
-
-        if (user) {
-          query = query.eq("user_id", user.id);
-        }
-
-        const { data } = await query;
 
         if (!active) return;
         setAddress(data && data.length > 0 ? (data[0] as Address) : null);
@@ -216,7 +221,11 @@ function CheckoutContent() {
 
       <div className="flex flex-col gap-6 px-4 py-4">
         {/* 1. Alamat Pengiriman */}
-        <CheckoutAddress address={address} loading={addressLoading} />
+        <CheckoutAddress
+          address={address}
+          loading={addressLoading}
+          isAuthenticated={isAuthenticated}
+        />
 
         {/* 2. Pesanan */}
         <section className="flex w-full flex-col gap-2">
