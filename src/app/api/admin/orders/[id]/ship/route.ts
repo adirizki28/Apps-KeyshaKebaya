@@ -66,6 +66,22 @@ export async function POST(
       );
     }
 
+    const statusLower = String(order.status ?? "").toLowerCase();
+    const canShip =
+      statusLower === "paid" ||
+      statusLower === "settlement" ||
+      statusLower === "processing";
+
+    if (!canShip) {
+      return NextResponse.json(
+        {
+          error:
+            "Pesanan belum dibayar dan belum dapat diproses pengiriman.",
+        },
+        { status: 400 }
+      );
+    }
+
     const originName = process.env.STORE_ORIGIN_NAME || "Keysha Kebaya";
     const originPhone = process.env.STORE_ORIGIN_PHONE || "081234567890";
     const originAddress =

@@ -69,29 +69,23 @@ function LoginForm() {
       : null
   );
 
-  // Jika user sudah login (mis. menekan Back), langsung arahkan keluar dari /login
+  // Jika user sudah login (mis. menekan Back), cek role lewat /api/auth/role
   useEffect(() => {
     let active = true;
     async function redirectIfAuthenticated() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!active || !user) return;
+      try {
+        const res = await fetch("/api/auth/role", { cache: "no-store" });
+        if (!active || !res.ok) return;
+        const data = (await res.json()) as { role?: string | null };
+        if (!active || !data.role) return;
 
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", user.id)
-        .maybeSingle();
-
-      if (!active) return;
-
-      if (profile?.role === "admin") {
-        router.replace("/admin");
-        router.refresh();
-      } else {
-        router.replace(safeNext || "/");
+        if (data.role === "admin") {
+          window.location.href = "/admin";
+        } else {
+          router.replace(safeNext || "/");
+        }
+      } catch {
+        // Biarkan tetap di halaman login jika gagal cek role
       }
     }
     void redirectIfAuthenticated();
@@ -122,24 +116,17 @@ function LoginForm() {
         return;
       }
 
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", authData.user.id)
-        .maybeSingle();
+      const roleRes = await fetch("/api/auth/role", { cache: "no-store" });
+      const roleData = roleRes.ok
+        ? ((await roleRes.json()) as { role?: string | null })
+        : { role: "customer" };
 
-      if (profileError) {
-        console.log("[LoginPage] Gagal membaca profiles.role:", profileError);
-      }
-
-      if (profile?.role === "admin") {
-        router.replace("/admin");
-        router.refresh();
+      if (roleData.role === "admin") {
+        window.location.href = "/admin";
         return;
       }
 
-      router.replace(safeNext || "/");
-      router.refresh();
+      window.location.href = safeNext || "/";
     } catch {
       setErrorMessage("Terjadi kesalahan saat menghubungi server.");
     } finally {

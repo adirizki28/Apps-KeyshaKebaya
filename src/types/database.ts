@@ -16,17 +16,15 @@ export interface Product {
   slug: string;
   description: string | null;
   price: number;
-  compare_at_price: number | null;
   category: string;
   color: string;
   motif_code: string;
   sku: string;
   stock: number;
   weight_grams: number;
-  sizes: string[];
+  sizes?: string[];
   images: string[];
   is_active: boolean;
-  is_featured: boolean;
   is_popular: boolean;
   created_at: string;
   updated_at: string;

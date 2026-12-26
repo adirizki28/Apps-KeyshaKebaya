@@ -20,6 +20,7 @@ async function LabelContent({
       `
       id,
       order_number,
+      status,
       customer_name,
       customer_phone,
       shipping_address,
@@ -37,7 +38,7 @@ async function LabelContent({
 
   if (!order) {
     return (
-      <div className="flex flex-col items-center gap-3 py-12 text-center">
+      <div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
         <p className="text-h3 font-medium text-primary">
           Pesanan tidak ditemukan
         </p>
@@ -46,6 +47,34 @@ async function LabelContent({
           className="flex h-10 items-center justify-center bg-primary px-5 text-base text-primary-foreground"
         >
           Kembali
+        </Link>
+      </div>
+    );
+  }
+
+  const s = String(order.status ?? "").toLowerCase();
+  const isUnpaidOrCancelled =
+    s === "pending" ||
+    s === "unpaid" ||
+    s === "cancelled" ||
+    s === "expired" ||
+    s === "refunded";
+
+  if (!order.tracking_number || isUnpaidOrCancelled) {
+    return (
+      <div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
+        <p className="text-h3 font-medium text-primary">
+          Resi belum tersedia untuk pesanan ini
+        </p>
+        <p className="text-base text-muted-foreground">
+          Label cetak hanya tersedia setelah pesanan lunas dan nomor resi sudah
+          diterbitkan.
+        </p>
+        <Link
+          href={`/admin/pesanan/${order.id}`}
+          className="mt-2 flex h-10 items-center justify-center bg-primary px-5 text-base text-primary-foreground"
+        >
+          Kembali ke Detail Pesanan
         </Link>
       </div>
     );

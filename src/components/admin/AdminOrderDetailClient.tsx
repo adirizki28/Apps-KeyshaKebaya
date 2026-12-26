@@ -11,6 +11,7 @@ import {
   Truck,
 } from "lucide-react";
 import { toast } from "sonner";
+import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import type { AdminOrderWithItems } from "@/components/admin/AdminPesananClient";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -77,9 +78,12 @@ export function AdminOrderDetailClient({
   };
 
   const s = String(order.status).toLowerCase();
-  const isNeedPacking =
-    (s === "paid" || s === "settlement" || s === "processing") &&
-    !order.tracking_number;
+  const isPending = s === "pending" || s === "unpaid" || s === "belum bayar";
+  const isCancelled = s === "cancelled" || s === "expired" || s === "refunded";
+  const isPaidForPacking =
+    s === "paid" || s === "settlement" || s === "processing";
+  const isNeedPacking = isPaidForPacking && !order.tracking_number;
+  const hasTracking = Boolean(order.tracking_number) && !isCancelled && !isPending;
 
   const statusMeta = isNeedPacking
     ? {
@@ -103,7 +107,13 @@ export function AdminOrderDetailClient({
     .join(", ");
 
   return (
-    <div className="flex flex-col gap-5 pb-32">
+    <div className="flex flex-col">
+      <AdminPageHeader
+        title="Detail Pesanan"
+        showBack
+        backHref="/admin/pesanan"
+      />
+      <div className="flex flex-col gap-5 px-4 py-4 pb-32">
       {/* Summary Header Card */}
       <section className="flex flex-col gap-2 bg-background p-4">
         <div className="flex items-center justify-between gap-2">
@@ -295,68 +305,76 @@ export function AdminOrderDetailClient({
           </span>
         </button>
       </section>
+      </div>
 
-      {/* Sticky Footer Action (2 State Otomatis Biteship) */}
-      <div className="fixed right-0 bottom-0 left-0 z-30 flex justify-center">
-        <div className="w-full max-w-md border-t border-divider bg-card p-4">
-          {order.tracking_number ? (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between border border-divider bg-background px-3 py-2 text-base">
-                <div className="flex flex-col">
-                  <span className="text-caption text-muted-foreground">
-                    Nomor Resi
-                  </span>
-                  <span className="font-mono font-semibold text-primary">
-                    {order.tracking_number}
-                  </span>
+      {/* Sticky Footer Action (Ketat berdasarkan status pembayaran & resi) */}
+      {!isCancelled ? (
+        <div className="fixed right-0 bottom-0 left-0 z-30 flex justify-center">
+          <div className="w-full max-w-md border-t border-divider bg-card p-4">
+            {hasTracking ? (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between border border-divider bg-background px-3 py-2 text-base">
+                  <div className="flex flex-col">
+                    <span className="text-caption text-muted-foreground">
+                      Nomor Resi
+                    </span>
+                    <span className="font-mono font-semibold text-primary">
+                      {order.tracking_number}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopy(order.tracking_number!, "Nomor Resi")
+                    }
+                    className="flex cursor-pointer items-center gap-1 border border-accent bg-card px-2.5 py-1 text-caption text-accent transition-opacity hover:opacity-80"
+                  >
+                    <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    <span>Salin</span>
+                  </button>
                 </div>
+
+                <Link
+                  href={`/admin/pesanan/${order.id}/label`}
+                  className="flex h-11 w-full items-center justify-center gap-2 bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
+                >
+                  <Printer className="h-4 w-4" strokeWidth={1.5} />
+                  <span>Cetak Resi</span>
+                </Link>
+              </div>
+            ) : isNeedPacking ? (
+              <div className="flex flex-col gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    void handleCopy(order.tracking_number!, "Nomor Resi")
-                  }
-                  className="flex cursor-pointer items-center gap-1 border border-accent bg-card px-2.5 py-1 text-caption text-accent transition-opacity hover:opacity-80"
+                  disabled={isCallingCourier}
+                  onClick={() => void handleCallCourier()}
+                  className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
                 >
-                  <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  <span>Salin</span>
+                  {isCallingCourier ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Truck className="h-4 w-4" strokeWidth={1.5} />
+                  )}
+                  <span>
+                    {isCallingCourier
+                      ? "Memproses Resi & Pickup..."
+                      : "Buat Resi & Atur Pickup"}
+                  </span>
                 </button>
+                <p className="text-center text-caption text-muted-foreground">
+                  Nomor resi otomatis terbit dan kurir akan menjemput sesuai
+                  jadwal.
+                </p>
               </div>
-
-              <Link
-                href={`/admin/pesanan/${order.id}/label`}
-                className="flex h-11 w-full items-center justify-center gap-2 bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
-              >
-                <Printer className="h-4 w-4" strokeWidth={1.5} />
-                <span>Cetak Resi</span>
-              </Link>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                disabled={isCallingCourier}
-                onClick={() => void handleCallCourier()}
-                className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
-              >
-                {isCallingCourier ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Truck className="h-4 w-4" strokeWidth={1.5} />
-                )}
-                <span>
-                  {isCallingCourier
-                    ? "Memproses Resi & Pickup..."
-                    : "Buat Resi & Atur Pickup"}
-                </span>
-              </button>
-              <p className="text-center text-caption text-muted-foreground">
-                Nomor resi otomatis terbit dan kurir akan menjemput sesuai
-                jadwal.
-              </p>
-            </div>
-          )}
+            ) : isPending ? (
+              <div className="border border-divider bg-background px-4 py-3 text-center text-caption text-muted-foreground">
+                Menunggu pembayaran pelanggan. Pengiriman dapat diproses setelah
+                pesanan lunas.
+              </div>
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }

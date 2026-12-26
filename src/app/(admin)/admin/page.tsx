@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { Badge } from "@/components/ui/badge";
 import { requireAdmin } from "@/lib/auth/admin";
 import { getOrderStatusMeta } from "@/lib/order-utils";
@@ -159,7 +160,18 @@ async function AdminDashboardContent() {
   const latestOrders = allOrders.slice(0, 3);
 
   return (
-    <div className="flex flex-col gap-6 pb-8">
+    <div className="flex flex-col">
+      <AdminPageHeader
+        title="Ringkasan"
+        action={
+          <span className="flex items-center gap-1 border border-border bg-card px-3 py-1.5 text-base font-normal text-primary">
+            <span>Hari Ini</span>
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </span>
+        }
+      />
+
+      <div className="flex flex-col gap-6 px-4 py-4 pb-8">
       {/* 1. KPI Cards */}
       <section className="grid grid-cols-3 gap-2">
         <Link
@@ -451,6 +463,7 @@ async function AdminDashboardContent() {
           </div>
         )}
       </section>
+      </div>
     </div>
   );
 }
