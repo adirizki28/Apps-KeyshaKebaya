@@ -79,13 +79,13 @@ export default function AkunPage() {
       setUserId(user.id);
       setUserEmail(user.email ?? null);
 
-      const [profileRes, ordersRes, settingsRes] = await Promise.all([
+      const [profileRes, ordersApiRes, settingsRes] = await Promise.all([
         supabase
           .from("profiles")
           .select("*")
           .eq("id", user.id)
           .maybeSingle(),
-        supabase.from("orders").select("status").eq("user_id", user.id),
+        fetch("/api/orders", { cache: "no-store" }),
         supabase
           .from("store_settings")
           .select("whatsapp_number")
@@ -111,13 +111,21 @@ export default function AkunPage() {
       setEditPhone(fetchedProfile?.phone || metaPhone);
 
       const nextCounts: StatusCounts = { ...EMPTY_COUNTS };
-      if (ordersRes.data) {
-        for (const row of ordersRes.data as Array<{ status: OrderStatus }>) {
-          if (row.status === "pending") nextCounts.pending += 1;
-          else if (row.status === "paid" || row.status === "processing")
+      if (ordersApiRes.ok) {
+        const ordersJson = (await ordersApiRes.json()) as {
+          orders?: Array<{ status: OrderStatus | string }>;
+        };
+        for (const row of ordersJson.orders ?? []) {
+          const s = String(row.status).toLowerCase();
+          if (s === "pending" || s === "unpaid" || s === "belum bayar") {
+            nextCounts.pending += 1;
+          } else if (s === "paid" || s === "processing" || s === "dikemas") {
             nextCounts.processing += 1;
-          else if (row.status === "shipped") nextCounts.shipped += 1;
-          else if (row.status === "delivered") nextCounts.delivered += 1;
+          } else if (s === "shipped" || s === "dikirim") {
+            nextCounts.shipped += 1;
+          } else if (s === "delivered" || s === "completed" || s === "selesai") {
+            nextCounts.delivered += 1;
+          }
         }
       }
       setCounts(nextCounts);

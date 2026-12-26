@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { Header } from "@/components/storefront/Header";
 import { ProductActionBar } from "@/components/storefront/ProductActionBar";
 import { ProductGallery } from "@/components/storefront/ProductGallery";
@@ -42,6 +43,7 @@ async function ProductDetailContent({
 }: {
   paramsPromise: Promise<{ slug: string }>;
 }) {
+  await connection();
   const { slug } = await paramsPromise;
   const supabase = await createClient();
 

@@ -1,8 +1,10 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CircleUserRound, Heart, Home, ShoppingBag } from "lucide-react";
+import { useCart } from "@/components/storefront/CartProvider";
 
 const NAV_ITEMS = [
   { label: "Beranda", href: "/", icon: Home },
@@ -13,6 +15,12 @@ const NAV_ITEMS = [
 
 export function BottomNav() {
   const pathname = usePathname();
+  const { totalItems } = useCart();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   if (pathname.startsWith("/checkout") || pathname.startsWith("/pesanan")) {
     return null;
@@ -27,6 +35,8 @@ export function BottomNav() {
         {NAV_ITEMS.map(({ label, href, icon: Icon }) => {
           const isActive =
             href === "/" ? pathname === "/" : pathname.startsWith(href);
+          const showCartBadge =
+            href === "/keranjang" && mounted && totalItems > 0;
 
           return (
             <Link
@@ -36,11 +46,24 @@ export function BottomNav() {
               aria-label={label}
               className={
                 isActive
-                  ? "flex items-center gap-2.5 bg-foreground px-5 py-2.5 text-background transition-all duration-200"
-                  : "flex items-center justify-center p-3 text-muted-foreground transition-all duration-200 hover:text-foreground"
+                  ? "relative flex items-center gap-2.5 bg-foreground px-5 py-2.5 text-background transition-all duration-200"
+                  : "relative flex items-center justify-center p-3 text-muted-foreground transition-all duration-200 hover:text-foreground"
               }
             >
-              <Icon className="h-5 w-5 shrink-0" strokeWidth={1.75} />
+              <span className="relative inline-flex shrink-0 overflow-visible">
+                <Icon className="h-5 w-5 shrink-0" strokeWidth={1.75} />
+                {showCartBadge ? (
+                  <span
+                    className={
+                      isActive
+                        ? "absolute -top-2 -right-2.5 flex min-w-[16px] items-center justify-center bg-accent px-1 py-0.5 text-label leading-none font-semibold text-primary-foreground"
+                        : "absolute -top-2 -right-2.5 flex min-w-[16px] items-center justify-center bg-primary px-1 py-0.5 text-label leading-none font-semibold text-primary-foreground"
+                    }
+                  >
+                    {totalItems > 99 ? "99+" : totalItems}
+                  </span>
+                ) : null}
+              </span>
               {isActive ? (
                 <span className="text-xs font-medium">{label}</span>
               ) : null}

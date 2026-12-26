@@ -6,19 +6,47 @@ import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   Copy,
+  History,
   Loader2,
   RefreshCw,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/storefront/Header";
-import {
-  formatCountdown,
-  formatDateTimeWIB,
-} from "@/lib/order-utils";
-import { createClient } from "@/lib/supabase/client";
+import { PAYMENT_METHOD_LABELS } from "@/components/storefront/CheckoutPayment";
+import { formatCountdown, formatDateTimeWIB } from "@/lib/order-utils";
 import { formatRupiah } from "@/lib/utils";
 import type { Order, OrderStatus } from "@/types/database";
+
+const QRIS_STEPS = [
+  "Simpan atau screenshot kode QR yang ditampilkan pada halaman ini.",
+  "Scan kode QR dengan aplikasi m-banking, dompet elektronik, atau aplikasi pembayaran lain.",
+  "Pastikan rincian pembayaran telah sesuai, lalu lanjutkan pembayaran.",
+  "Transaksi akan secara otomatis terbayar dan diperbarui setelah pembayaran berhasil.",
+  "Simpan bukti pembayaran untuk verifikasi lebih lanjut jika diperlukan.",
+  "Pembayaran tidak dapat diproses jika menggunakan metode pembayaran yang tidak didukung.",
+];
+
+const TRANSFER_STEPS = [
+  "Salin Nomor Virtual Account yang tertera pada halaman pembayaran.",
+  "Buka aplikasi m-banking, dompet elektronik, atau kanal pembayaran yang mendukung transfer VA.",
+  "Pastikan rincian pembayaran telah sesuai, lalu lanjutkan pembayaran.",
+  "Transaksi akan secara otomatis terbayar dan diperbarui setelah pembayaran berhasil.",
+  "Simpan bukti pembayaran untuk verifikasi lebih lanjut jika diperlukan.",
+  "Pembayaran tidak dapat diproses jika menggunakan metode pembayaran yang tidak didukung.",
+];
+
+const QR_PROVIDERS = [
+  "SeaBank",
+  "DANA",
+  "GoPay",
+  "BCA",
+  "ShopeePay",
+  "BRI",
+  "Mandiri",
+];
+
+const TRANSFER_PROVIDERS = ["SeaBank", "BCA", "BRI", "Mandiri"];
 
 function getExpiresAtIso(order: Order): string {
   if (order.expires_at) return order.expires_at;
@@ -35,37 +63,42 @@ function BayarPesananContent({
   const router = useRouter();
 
   const [order, setOrder] = useState<Order | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isChecking, setIsChecking] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loadOrder = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const res = await fetch(`/api/orders/${id}`, {
+        cache: "no-store",
+      });
 
-      if (!user) {
+      if (res.status === 401) {
         router.replace(`/login?next=/pesanan/${id}/bayar`);
         return;
       }
 
-      const { data, error } = await supabase
-        .from("orders")
-        .select("*")
-        .eq("id", id)
-        .eq("user_id", user.id)
-        .maybeSingle();
+      const payload = (await res.json()) as {
+        order?: Order;
+        error?: string;
+      };
 
-      if (error || !data) {
+      if (!res.ok || !payload.order) {
+        const message = payload.error ?? "Gagal memuat data pesanan.";
+        console.error("[BayarPesananPage] Load order failed:", message);
+        setLoadError(message);
         setOrder(null);
-      } else {
-        setOrder(data as Order);
+        return;
       }
-    } catch {
-      toast.error("Gagal memuat halaman pembayaran.");
+
+      setOrder(payload.order);
+    } catch (err) {
+      console.error("[BayarPesananPage] Network/unexpected error:", err);
+      setLoadError("Gagal terhubung ke server untuk memuat pesanan.");
+      setOrder(null);
     } finally {
       setIsLoading(false);
     }
@@ -89,6 +122,25 @@ function BayarPesananContent({
       toast.success(`${label} berhasil disalin.`);
     } catch {
       toast.error(`Gagal menyalin ${label.toLowerCase()}.`);
+    }
+  };
+
+  const handleSaveQr = async () => {
+    if (!order?.qr_url) return;
+    try {
+      const response = await fetch(order.qr_url);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `QRIS-${order.order_number}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Kode QR berhasil disimpan.");
+    } catch {
+      window.open(order.qr_url, "_blank", "noopener,noreferrer");
     }
   };
 
@@ -136,23 +188,32 @@ function BayarPesananContent({
   const isCancelled =
     order?.status === "cancelled" || order?.status === "expired";
 
+  const isQris =
+    order?.payment_method?.toLowerCase() === "qris" || Boolean(order?.qr_url);
+  const paymentMethodLabel = order?.payment_method
+    ? (PAYMENT_METHOD_LABELS[order.payment_method] ?? order.payment_method)
+    : "Midtrans";
+  const isMandiri =
+    order?.payment_method?.toLowerCase() === "mandiri_va" ||
+    Boolean(order?.va_number?.includes(":"));
+  const mandiriParts =
+    isMandiri && order?.va_number?.includes(":")
+      ? order.va_number.split(":")
+      : null;
   const countdown =
     order && isPending
       ? formatCountdown(getExpiresAtIso(order), nowMs)
       : null;
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-card text-foreground">
-      <Header
-        variant="subpage"
-        title="Pembayaran"
-        backHref={`/pesanan/${id}`}
-      />
+    <div className="mx-auto min-h-screen max-w-md bg-card pb-24 text-foreground">
+      <Header variant="subpage" title="Pembayaran" />
 
       {isLoading ? (
         <div className="flex flex-col gap-4 p-4">
+          <div className="h-11 w-full animate-pulse bg-muted" />
           <div className="h-24 w-full animate-pulse bg-muted" />
-          <div className="h-64 w-full animate-pulse bg-muted" />
+          <div className="mx-auto size-56 animate-pulse bg-muted" />
           <div className="h-11 w-full animate-pulse bg-muted" />
         </div>
       ) : !order ? (
@@ -160,6 +221,11 @@ function BayarPesananContent({
           <p className="text-h3 font-medium text-foreground">
             Pesanan tidak ditemukan
           </p>
+          {loadError ? (
+            <p className="bg-status-action-bg px-3 py-2 text-base text-status-action-text">
+              {loadError}
+            </p>
+          ) : null}
           <Link
             href="/pesanan"
             className="flex h-10 items-center justify-center bg-primary px-5 text-base font-normal text-primary-foreground"
@@ -168,149 +234,254 @@ function BayarPesananContent({
           </Link>
         </div>
       ) : (
-        <div className="flex flex-col gap-5 px-4 py-5">
-          {/* Status Header */}
+        <div className="flex flex-col gap-5 px-4 py-4">
+          {/* Status Banner */}
           {isPaid ? (
-            <div className="flex flex-col items-center gap-2 bg-status-success-bg p-5 text-center text-status-success-text">
-              <CheckCircle2 className="h-8 w-8" strokeWidth={1.5} />
-              <p className="text-h3 font-medium">Pembayaran Berhasil</p>
-              <p className="text-base">
-                Pesanan #{order.order_number} sedang kami siapkan.
-              </p>
+            <div className="flex items-center gap-2.5 bg-status-success-bg px-4 py-3 text-status-success-text">
+              <CheckCircle2 className="h-5 w-5 shrink-0" strokeWidth={1.75} />
+              <span className="text-h3 font-normal">
+                Pembayaran Berhasil — Pesanan #{order.order_number}
+              </span>
             </div>
           ) : isCancelled ? (
-            <div className="flex flex-col items-center gap-2 bg-status-action-bg p-5 text-center text-status-action-text">
-              <XCircle className="h-8 w-8" strokeWidth={1.5} />
-              <p className="text-h3 font-medium">Pembayaran Dibatalkan</p>
-              <p className="text-base">
-                Pesanan #{order.order_number} tidak dapat dibayar lagi.
-              </p>
+            <div className="flex items-center gap-2.5 bg-status-action-bg px-4 py-3 text-status-action-text">
+              <XCircle className="h-5 w-5 shrink-0" strokeWidth={1.75} />
+              <span className="text-h3 font-normal">
+                Pembayaran Dibatalkan — Pesanan #{order.order_number}
+              </span>
             </div>
           ) : (
-            <div className="flex flex-col gap-2 border border-divider bg-background p-4">
-              <div className="flex items-center justify-between text-base">
-                <span className="text-muted-foreground">No. Pesanan</span>
-                <span className="font-medium text-primary">
-                  {order.order_number}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-base">
-                <span className="text-muted-foreground">Total Pembayaran</span>
-                <span className="text-h2 font-medium text-primary">
-                  {formatRupiah(order.total_amount)}
-                </span>
-              </div>
-              {countdown ? (
-                <div className="flex items-center justify-between border-t border-divider pt-2 text-base">
-                  <span className="text-muted-foreground">Bayar Dalam</span>
-                  <span className="font-medium text-status-action-text">
-                    {countdown}
-                  </span>
-                </div>
-              ) : null}
-              <p className="text-caption text-placeholder">
-                Batas bayar: {formatDateTimeWIB(getExpiresAtIso(order))}
-              </p>
+            <div className="flex items-center gap-2.5 bg-accent px-4 py-3 text-primary-foreground">
+              <History className="h-5 w-5 shrink-0" strokeWidth={1.75} />
+              <span className="text-h3 font-normal">Menunggu Pembayaran</span>
             </div>
           )}
 
-          {/* Instruksi QRIS atau VA */}
+          {/* Ringkasan Metode, Total & Countdown */}
+          <div className="flex flex-col gap-3 text-base">
+            <div className="flex items-center justify-between">
+              <span className="text-primary">Metode Pembayaran</span>
+              <span className="font-semibold text-accent">
+                {paymentMethodLabel}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-primary">Total Pembayaran</span>
+              <span className="font-semibold text-accent">
+                {formatRupiah(order.total_amount)}
+              </span>
+            </div>
+
+            {isPending && countdown ? (
+              <div className="flex items-start justify-between">
+                <span className="text-primary">Bayar Dalam</span>
+                <div className="flex flex-col items-end gap-0.5">
+                  <span className="font-semibold text-status-action-text">
+                    {countdown}
+                  </span>
+                  <span className="text-caption text-placeholder">
+                    Jatuh tempo {formatDateTimeWIB(getExpiresAtIso(order))}
+                  </span>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Konten Utama QRIS / Virtual Account */}
           {isPending ? (
-            <div className="flex flex-col gap-4 border border-border bg-card p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-h3 font-medium text-primary">
-                  {order.payment_method === "QRIS"
-                    ? "Scan QRIS"
-                    : "Transfer Virtual Account"}
-                </span>
-                <span className="bg-secondary px-2 py-1 text-label font-semibold text-secondary-foreground">
-                  {order.payment_method ?? "Midtrans"}
-                </span>
+            <>
+              {isQris ? (
+                <div className="flex flex-col items-center gap-4 pt-2">
+                  {order.qr_url ? (
+                    <>
+                      <img
+                        src={order.qr_url}
+                        alt={`QRIS untuk pesanan ${order.order_number}`}
+                        className="size-60 object-contain"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveQr()}
+                        className="cursor-pointer bg-accent px-6 py-2.5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
+                      >
+                        Simpan Kode QR
+                      </button>
+                    </>
+                  ) : (
+                    <p className="py-6 text-center text-base text-muted-foreground">
+                      Kode QR sedang disiapkan. Silakan klik &ldquo;Cek Status
+                      Pembayaran&rdquo; beberapa saat lagi.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-3 py-4 text-center">
+                  <span className="text-h3 font-semibold text-primary">
+                    {paymentMethodLabel}
+                  </span>
+
+                  {mandiriParts ? (
+                    <div className="flex w-full flex-col gap-3 pt-1">
+                      <div className="flex items-center justify-between border border-divider bg-background p-3 text-left">
+                        <div className="flex flex-col">
+                          <span className="text-caption text-muted-foreground">
+                            Kode Perusahaan (Biller Code)
+                          </span>
+                          <span className="font-mono text-h2 font-medium tracking-wider text-primary">
+                            {mandiriParts[0]}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopy(mandiriParts[0], "Kode Perusahaan")
+                          }
+                          aria-label="Salin Kode Perusahaan"
+                          className="flex shrink-0 cursor-pointer items-center gap-1 border border-accent bg-card px-2.5 py-1.5 text-caption font-medium text-accent transition-opacity hover:opacity-80"
+                        >
+                          <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          <span>Salin</span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between border border-divider bg-background p-3 text-left">
+                        <div className="flex flex-col">
+                          <span className="text-caption text-muted-foreground">
+                            Kode Pembayaran (Bill Key)
+                          </span>
+                          <span className="font-mono text-h2 font-medium tracking-wider text-primary">
+                            {mandiriParts[1]}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopy(mandiriParts[1], "Kode Pembayaran")
+                          }
+                          aria-label="Salin Kode Pembayaran"
+                          className="flex shrink-0 cursor-pointer items-center gap-1 border border-accent bg-card px-2.5 py-1.5 text-caption font-medium text-accent transition-opacity hover:opacity-80"
+                        >
+                          <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          <span>Salin</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : order.va_number ? (
+                    <>
+                      <span className="text-base text-muted-foreground">
+                        Virtual Account
+                      </span>
+                      <div className="flex items-center justify-center gap-3 pt-1">
+                        <span className="font-mono text-display font-medium tracking-wide text-primary">
+                          {order.va_number}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopy(
+                              order.va_number!,
+                              "Nomor Virtual Account"
+                            )
+                          }
+                          aria-label="Salin nomor Virtual Account"
+                          className="cursor-pointer p-1 text-primary transition-opacity hover:opacity-70"
+                        >
+                          <Copy className="h-5 w-5" strokeWidth={1.75} />
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="pt-2 text-base text-muted-foreground">
+                      Nomor Virtual Account sedang disiapkan.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Daftar Kanal Pembayaran */}
+              <div className="flex flex-col gap-3 border-b border-divider pb-5">
+                <p className="text-h3 font-medium text-primary">
+                  {isQris
+                    ? "Menerima Berbagai Pembayaran QR"
+                    : "Menerima Berbagai Pembayaran Transfer Lain"}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(isQris ? QR_PROVIDERS : TRANSFER_PROVIDERS).map(
+                    (provider) => (
+                      <span
+                        key={provider}
+                        className="border border-divider bg-background px-2.5 py-1 text-caption font-medium text-secondary-foreground"
+                      >
+                        {provider}
+                      </span>
+                    )
+                  )}
+                </div>
               </div>
 
-              {order.qr_url ? (
-                <div className="flex flex-col items-center gap-3 py-2">
-                  <div className="border border-divider bg-card p-2">
-                    <img
-                      src={order.qr_url}
-                      alt={`QRIS untuk pesanan ${order.order_number}`}
-                      className="size-56 object-contain"
-                    />
-                  </div>
-                  <p className="text-center text-caption text-muted-foreground">
-                    Scan kode QR menggunakan aplikasi mobile banking atau
-                    e-wallet yang mendukung QRIS.
-                  </p>
-                </div>
-              ) : null}
-
-              {order.va_number ? (
-                <div className="flex flex-col gap-2">
-                  <span className="text-caption text-muted-foreground">
-                    Nomor Virtual Account
-                  </span>
-                  <div className="flex items-center justify-between gap-2 border border-divider bg-background p-3">
-                    <span className="font-mono text-h2 font-medium tracking-wider text-primary">
-                      {order.va_number}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleCopy(
-                          order.va_number!,
-                          "Nomor Virtual Account"
-                        )
-                      }
-                      className="flex shrink-0 cursor-pointer items-center gap-1 border border-accent bg-card px-3 py-1.5 text-caption font-medium text-accent transition-colors hover:bg-secondary"
+              {/* Petunjuk Pembayaran */}
+              <div className="flex flex-col gap-3">
+                <h2 className="text-h3 font-medium text-primary">
+                  {isQris
+                    ? "Petunjuk Pembayaran QRIS"
+                    : "Petunjuk Pembayaran Transfer"}
+                </h2>
+                <ol className="flex flex-col gap-3">
+                  {(isQris ? QRIS_STEPS : TRANSFER_STEPS).map((step, index) => (
+                    <li
+                      key={index}
+                      className="flex items-start gap-3 text-base text-placeholder"
                     >
-                      <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      <span>Salin</span>
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-
-              {!order.qr_url && !order.va_number ? (
-                <p className="text-base text-muted-foreground">
-                  Detail instruksi pembayaran sedang disiapkan. Silakan klik
-                  &ldquo;Cek Status Pembayaran&rdquo; atau hubungi admin jika
-                  belum muncul.
-                </p>
-              ) : null}
-            </div>
+                      <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center bg-placeholder text-caption font-medium text-primary-foreground">
+                        {index + 1}
+                      </span>
+                      <span className="leading-snug">{step}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </>
           ) : null}
 
-          {/* Aksi */}
-          <div className="flex flex-col gap-2 pt-2">
+        </div>
+      )}
+
+      {/* Sticky Bottom Bar */}
+      {order ? (
+        <div className="fixed right-0 bottom-0 left-0 z-40 border-t border-divider bg-card">
+          <div
+            className={
+              isPending
+                ? "mx-auto grid max-w-md grid-cols-2 gap-3 p-4"
+                : "mx-auto max-w-md p-4"
+            }
+          >
             {isPending ? (
               <button
                 type="button"
                 disabled={isChecking}
                 onClick={() => void handleCheckStatus()}
-                className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+                className="flex h-11 cursor-pointer items-center justify-center gap-1.5 bg-primary px-3 text-base font-normal whitespace-nowrap text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
               >
                 {isChecking ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                 ) : (
-                  <RefreshCw className="h-4 w-4" strokeWidth={1.5} />
+                  <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={1.5} />
                 )}
-                <span>
-                  {isChecking
-                    ? "Mengecek Status..."
-                    : "Cek Status Pembayaran"}
-                </span>
+                <span>{isChecking ? "Mengecek..." : "Cek Status"}</span>
               </button>
             ) : null}
 
             <Link
               href={`/pesanan/${order.id}`}
-              className="flex h-11 w-full items-center justify-center border border-border bg-card px-5 text-base font-normal text-primary transition-colors hover:bg-secondary"
+              className="flex h-11 items-center justify-center border border-border bg-card px-3 text-base font-normal whitespace-nowrap text-primary transition-colors hover:bg-secondary"
             >
               Lihat Detail Pesanan
             </Link>
           </div>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -320,8 +491,9 @@ function BayarPesananFallback() {
     <div className="mx-auto min-h-screen max-w-md bg-card text-foreground">
       <Header variant="subpage" title="Pembayaran" backHref="/pesanan" />
       <div className="flex flex-col gap-4 p-4">
+        <div className="h-11 w-full animate-pulse bg-muted" />
         <div className="h-24 w-full animate-pulse bg-muted" />
-        <div className="h-64 w-full animate-pulse bg-muted" />
+        <div className="mx-auto size-56 animate-pulse bg-muted" />
         <div className="h-11 w-full animate-pulse bg-muted" />
       </div>
     </div>

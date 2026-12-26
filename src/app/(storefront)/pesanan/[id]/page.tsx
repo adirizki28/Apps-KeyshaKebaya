@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, use, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ChevronDown,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/storefront/Header";
+import { PAYMENT_METHOD_LABELS } from "@/components/storefront/CheckoutPayment";
 import {
   Dialog,
   DialogContent,
@@ -23,9 +25,8 @@ import {
   formatDateTimeWIB,
   getOrderStatusMeta,
 } from "@/lib/order-utils";
-import { createClient } from "@/lib/supabase/client";
 import { cn, formatRupiah } from "@/lib/utils";
-import type { Order, OrderItem, StoreSettings } from "@/types/database";
+import type { Order, OrderItem } from "@/types/database";
 
 interface OrderItemWithProduct extends OrderItem {
   products?: { images?: string[] | null; name?: string | null } | null;
@@ -44,6 +45,7 @@ function DetailPesananContent({
   const router = useRouter();
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [whatsappNumber, setWhatsappNumber] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [breakdownOpen, setBreakdownOpen] = useState(true);
@@ -52,56 +54,40 @@ function DetailPesananContent({
 
   const loadOrder = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const res = await fetch(`/api/orders/${id}`, {
+        cache: "no-store",
+      });
 
-      if (!user) {
+      if (res.status === 401) {
         router.replace(`/login?next=/pesanan/${id}`);
         return;
       }
 
-      const [orderRes, settingsRes] = await Promise.all([
-        supabase
-          .from("orders")
-          .select(
-            `
-            *,
-            order_items (
-              *,
-              products ( images, name )
-            )
-          `
-          )
-          .eq("id", id)
-          .eq("user_id", user.id)
-          .maybeSingle(),
-        supabase
-          .from("store_settings")
-          .select("whatsapp_number")
-          .limit(1)
-          .maybeSingle(),
-      ]);
+      const payload = (await res.json()) as {
+        order?: OrderDetail;
+        whatsapp_number?: string | null;
+        error?: string;
+      };
 
-      if (orderRes.error || !orderRes.data) {
+      if (!res.ok || !payload.order) {
+        const message = payload.error ?? "Gagal memuat detail pesanan.";
+        console.error("[DetailPesananPage] Load order failed:", message);
+        setLoadError(message);
         setOrder(null);
-      } else {
-        const fetched = orderRes.data as OrderDetail;
-        setOrder({
-          ...fetched,
-          order_items: fetched.order_items ?? [],
-        });
+        return;
       }
 
-      const settings = settingsRes.data as Pick<
-        StoreSettings,
-        "whatsapp_number"
-      > | null;
-      setWhatsappNumber(settings?.whatsapp_number ?? null);
-    } catch {
-      toast.error("Gagal memuat detail pesanan.");
+      setOrder({
+        ...payload.order,
+        order_items: payload.order.order_items ?? [],
+      });
+      setWhatsappNumber(payload.whatsapp_number ?? null);
+    } catch (err) {
+      console.error("[DetailPesananPage] Network/unexpected error:", err);
+      setLoadError("Gagal terhubung ke server untuk memuat detail pesanan.");
+      setOrder(null);
     } finally {
       setIsLoading(false);
     }
@@ -124,24 +110,16 @@ function DetailPesananContent({
     if (!order) return;
     setIsCancelling(true);
     try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const res = await fetch(`/api/orders/${order.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "cancel" }),
+      });
 
-      if (!user) {
-        router.replace(`/login?next=/pesanan/${id}`);
-        return;
-      }
+      const data = (await res.json()) as { status?: string; error?: string };
 
-      const { error } = await supabase
-        .from("orders")
-        .update({ status: "cancelled" })
-        .eq("id", order.id)
-        .eq("user_id", user.id);
-
-      if (error) {
-        toast.error(`Gagal membatalkan pesanan: ${error.message}`);
+      if (!res.ok) {
+        toast.error(data.error ?? "Gagal membatalkan pesanan.");
         return;
       }
 
@@ -155,11 +133,19 @@ function DetailPesananContent({
     }
   };
 
+  const isPending =
+    order !== null &&
+    ["pending", "unpaid", "belum bayar", "menunggu pembayaran"].includes(
+      String(order.status).toLowerCase()
+    );
+
   const canCancel =
     order !== null &&
-    (order.status === "pending" ||
-      order.status === "paid" ||
-      order.status === "processing");
+    (isPending || order.status === "paid" || order.status === "processing");
+
+  const paymentMethodLabel = order?.payment_method
+    ? (PAYMENT_METHOD_LABELS[order.payment_method] ?? order.payment_method)
+    : null;
 
   const statusMeta = order ? getOrderStatusMeta(order.status) : null;
   const adminWaUrl = buildWhatsAppUrl(
@@ -196,6 +182,11 @@ function DetailPesananContent({
           <p className="text-h3 font-medium text-foreground">
             Pesanan tidak ditemukan
           </p>
+          {loadError ? (
+            <p className="bg-status-action-bg px-3 py-2 text-base text-status-action-text">
+              {loadError}
+            </p>
+          ) : null}
           <p className="text-base text-muted-foreground">
             Pesanan yang Anda cari tidak tersedia atau tidak dimiliki oleh akun
             ini.
@@ -234,11 +225,11 @@ function DetailPesananContent({
               </div>
             </div>
 
-            {order.payment_method ? (
+            {paymentMethodLabel ? (
               <div className="flex items-center justify-between gap-2">
                 <span className="text-placeholder">Metode Pembayaran</span>
                 <span className="text-muted-foreground">
-                  {order.payment_method}
+                  {paymentMethodLabel}
                 </span>
               </div>
             ) : null}
@@ -423,7 +414,14 @@ function DetailPesananContent({
               Batalkan Pesanan
             </button>
 
-            {adminWaUrl ? (
+            {isPending ? (
+              <Link
+                href={`/pesanan/${order.id}/bayar`}
+                className="flex h-11 items-center justify-center bg-primary px-4 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                Bayar Sekarang
+              </Link>
+            ) : adminWaUrl ? (
               <a
                 href={adminWaUrl}
                 target="_blank"

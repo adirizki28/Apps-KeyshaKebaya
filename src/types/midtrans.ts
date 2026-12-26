@@ -1,4 +1,8 @@
-export type MidtransPaymentType = "qris" | "bank_transfer";
+export type MidtransPaymentType =
+  | "qris"
+  | "bank_transfer"
+  | "permata"
+  | "echannel";
 
 export type MidtransTransactionStatus =
   | "capture"
@@ -39,6 +43,10 @@ export interface MidtransChargeRequest {
   bank_transfer?: {
     bank: "bca" | "bni" | "bri" | "permata" | "cimb";
   };
+  echannel?: {
+    bill_info1: string;
+    bill_info2: string;
+  };
   custom_expiry?: {
     order_time?: string;
     expiry_duration: number;
@@ -73,6 +81,8 @@ export interface MidtransChargeResponse {
   actions?: MidtransAction[];
   va_numbers?: MidtransVaNumber[];
   permata_va_number?: string;
+  biller_code?: string;
+  bill_key?: string;
 }
 
 export interface MidtransWebhookPayload {

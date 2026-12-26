@@ -8,7 +8,6 @@ import { toast } from "sonner";
 import { Header } from "@/components/storefront/Header";
 import { Badge } from "@/components/ui/badge";
 import { formatCountdown, getOrderStatusMeta } from "@/lib/order-utils";
-import { createClient } from "@/lib/supabase/client";
 import { cn, formatRupiah } from "@/lib/utils";
 import type { Order, OrderItem, OrderStatus } from "@/types/database";
 
@@ -29,15 +28,33 @@ const STATUS_TABS: Array<{ key: string; label: string }> = [
   { key: "cancelled", label: "Dibatalkan" },
 ];
 
-function matchesTab(status: OrderStatus, tabKey: string): boolean {
+function isPendingStatus(status: string): boolean {
+  const s = status.toLowerCase();
+  return s === "pending" || s === "unpaid" || s === "belum bayar";
+}
+
+function matchesTab(status: OrderStatus | string, tabKey: string): boolean {
   if (!tabKey) return true;
-  if (tabKey === "processing") return status === "paid" || status === "processing";
+  const s = String(status).toLowerCase();
+  if (tabKey === "pending") return isPendingStatus(s);
+  if (tabKey === "processing") {
+    return s === "paid" || s === "processing" || s === "dikemas";
+  }
+  if (tabKey === "shipped") {
+    return s === "shipped" || s === "dikirim";
+  }
+  if (tabKey === "delivered") {
+    return s === "delivered" || s === "completed" || s === "selesai";
+  }
   if (tabKey === "cancelled") {
     return (
-      status === "cancelled" || status === "expired" || status === "refunded"
+      s === "cancelled" ||
+      s === "expired" ||
+      s === "refunded" ||
+      s === "dibatalkan"
     );
   }
-  return status === tabKey;
+  return s === tabKey.toLowerCase();
 }
 
 function getExpiresAtIso(order: Order): string {
@@ -59,40 +76,33 @@ function PesananListContent() {
   const loadOrders = useCallback(async () => {
     setIsLoading(true);
     try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const res = await fetch("/api/orders", { cache: "no-store" });
 
-      if (!user) {
+      if (res.status === 401) {
         router.replace(`/login?next=${encodeURIComponent(pathname)}`);
         return;
       }
 
-      const { data, error } = await supabase
-        .from("orders")
-        .select(
-          `
-          *,
-          order_items (
-            *,
-            products ( images, name )
-          )
-        `
-        )
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false });
+      const payload = (await res.json()) as {
+        orders?: OrderWithItems[];
+        error?: string;
+      };
 
-      if (error) {
-        toast.error(`Gagal memuat pesanan: ${error.message}`);
+      if (!res.ok) {
+        const message = payload.error ?? "Gagal memuat pesanan.";
+        console.error("[PesananPage] Load orders failed:", message);
+        toast.error(message);
         return;
       }
 
-      setOrders(((data as OrderWithItems[]) ?? []).map((o) => ({
-        ...o,
-        order_items: o.order_items ?? [],
-      })));
-    } catch {
+      setOrders(
+        (payload.orders ?? []).map((o) => ({
+          ...o,
+          order_items: o.order_items ?? [],
+        }))
+      );
+    } catch (err) {
+      console.error("[PesananPage] Network/unexpected error:", err);
       toast.error("Terjadi kesalahan saat memuat daftar pesanan.");
     } finally {
       setIsLoading(false);
@@ -104,7 +114,7 @@ function PesananListContent() {
   }, [loadOrders]);
 
   useEffect(() => {
-    const hasPending = orders.some((o) => o.status === "pending");
+    const hasPending = orders.some((o) => isPendingStatus(o.status));
     if (!hasPending) return;
 
     const timer = window.setInterval(() => {
@@ -131,14 +141,18 @@ function PesananListContent() {
       <Header variant="subpage" title="Pesanan Saya" backHref="/akun" />
 
       {/* Filter Tabs */}
-      <div className="border-b border-divider bg-card px-4 py-3">
+      <div className="border-b border-divider bg-card px-4 pt-3 pb-3">
         <div
           role="tablist"
           aria-label="Filter status pesanan"
-          className="flex w-full items-center gap-2 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+          className="flex w-full items-center gap-3 overflow-x-auto pt-2 pr-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
         >
           {STATUS_TABS.map((tab) => {
             const isActive = activeTab === tab.key;
+            const count = orders.filter((order) =>
+              matchesTab(order.status, tab.key)
+            ).length;
+
             return (
               <button
                 key={tab.key || "all"}
@@ -147,13 +161,18 @@ function PesananListContent() {
                 aria-selected={isActive}
                 onClick={() => handleTabChange(tab.key)}
                 className={cn(
-                  "shrink-0 cursor-pointer whitespace-nowrap px-3 py-1.5 text-base font-normal transition-colors",
+                  "relative shrink-0 cursor-pointer whitespace-nowrap px-3 py-1.5 text-base font-normal transition-colors",
                   isActive
                     ? "bg-primary text-primary-foreground"
                     : "bg-background text-primary hover:bg-secondary"
                 )}
               >
                 {tab.label}
+                {count > 0 ? (
+                  <span className="absolute -top-2 -right-2 flex min-w-[18px] items-center justify-center bg-accent px-1 py-0.5 text-label leading-none font-semibold text-primary-foreground">
+                    {count}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -204,7 +223,7 @@ function PesananListContent() {
               (sum, item) => sum + item.quantity,
               0
             );
-            const isPending = order.status === "pending";
+            const isPending = isPendingStatus(order.status);
             const countdown = isPending
               ? formatCountdown(getExpiresAtIso(order), nowMs)
               : null;
@@ -311,7 +330,7 @@ function PesananListContent() {
                       href={`/pesanan/${order.id}/bayar`}
                       className="flex h-10 shrink-0 items-center justify-center bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
                     >
-                      Bayar
+                      Bayar Sekarang
                     </Link>
                   ) : null}
                 </div>

@@ -63,7 +63,20 @@ export function Header({
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <button
                 type="button"
-                onClick={() => (backHref ? router.push(backHref) : router.back())}
+                onClick={() => {
+                  if (backHref) {
+                    router.push(backHref);
+                    return;
+                  }
+                  if (
+                    typeof window !== "undefined" &&
+                    window.history.length > 1
+                  ) {
+                    router.back();
+                  } else {
+                    router.push("/pesanan");
+                  }
+                }}
                 aria-label="Kembali"
                 className="-ml-1.5 flex h-9 w-9 shrink-0 items-center justify-center text-foreground transition-colors hover:text-muted-foreground"
               >

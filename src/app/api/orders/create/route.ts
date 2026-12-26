@@ -16,6 +16,16 @@ interface CreateOrderItemInput {
   sku?: string | null;
 }
 
+type SupportedPaymentMethod =
+  | "qris"
+  | "bca_va"
+  | "mandiri_va"
+  | "bni_va"
+  | "bri_va"
+  | "permata_va"
+  | "QRIS"
+  | "SEABANK";
+
 interface CreateOrderBody {
   items: CreateOrderItemInput[];
   address: {
@@ -31,10 +41,58 @@ interface CreateOrderBody {
     service_name: string;
     price: number;
   };
-  payment_method: "QRIS" | "SEABANK";
+  payment_method: SupportedPaymentMethod;
   voucher_code?: string | null;
   discount_amount?: number;
   notes?: string | null;
+}
+
+function buildMidtransPaymentPayload(
+  method: SupportedPaymentMethod
+): Partial<MidtransChargeRequest> & {
+  payment_type: MidtransChargeRequest["payment_type"];
+} {
+  const normalized = method.toLowerCase();
+  switch (normalized) {
+    case "qris":
+      return {
+        payment_type: "qris",
+        qris: { acquirer: "gopay" },
+      };
+    case "bca_va":
+    case "seabank":
+      return {
+        payment_type: "bank_transfer",
+        bank_transfer: { bank: "bca" },
+      };
+    case "bni_va":
+      return {
+        payment_type: "bank_transfer",
+        bank_transfer: { bank: "bni" },
+      };
+    case "bri_va":
+      return {
+        payment_type: "bank_transfer",
+        bank_transfer: { bank: "bri" },
+      };
+    case "permata_va":
+      return {
+        payment_type: "permata",
+      };
+    case "mandiri_va":
+      return {
+        payment_type: "echannel",
+        echannel: {
+          bill_info1: "Payment:",
+          bill_info2: "Keysha Kebaya",
+        },
+      };
+    default:
+      return {
+        payment_type: "qris",
+        qris: { acquirer: "gopay" },
+      };
+  }
 }
 
 const MIDTRANS_SANDBOX_CHARGE_URL = "https://api.sandbox.midtrans.com/v2/charge";
@@ -163,9 +221,9 @@ export async function POST(req: NextRequest) {
     }
 
     // 3. Charge ke Midtrans Core API Sandbox
-    const isQris = body.payment_method === "QRIS";
+    const paymentPayload = buildMidtransPaymentPayload(body.payment_method);
     const chargePayload: MidtransChargeRequest = {
-      payment_type: isQris ? "qris" : "bank_transfer",
+      ...paymentPayload,
       transaction_details: {
         order_id: midtransOrderId,
         gross_amount: totalAmount,
@@ -175,17 +233,6 @@ export async function POST(req: NextRequest) {
         email: user.email ?? undefined,
         phone: body.address.phone,
       },
-      ...(isQris
-        ? {
-            qris: {
-              acquirer: "gopay",
-            },
-          }
-        : {
-            bank_transfer: {
-              bank: "bca",
-            },
-          }),
       custom_expiry: {
         expiry_duration: 24,
         unit: "hour",
@@ -223,15 +270,19 @@ export async function POST(req: NextRequest) {
     );
     const qrUrl = qrAction?.url ?? null;
     const vaNumber =
-      chargeData.va_numbers?.[0]?.va_number ??
-      chargeData.permata_va_number ??
-      null;
+      body.payment_method.toLowerCase() === "mandiri_va" &&
+      chargeData.biller_code &&
+      chargeData.bill_key
+        ? `${chargeData.biller_code}:${chargeData.bill_key}`
+        : (chargeData.va_numbers?.[0]?.va_number ??
+          chargeData.permata_va_number ??
+          null);
     const expiresAt = chargeData.expiry_time
       ? new Date(chargeData.expiry_time.replace(" ", "T") + "+07:00").toISOString()
       : defaultExpiresAt;
 
     // 4. Update order dengan data pembayaran Midtrans
-    await admin
+    const { error: updateError } = await admin
       .from("orders")
       .update({
         midtrans_transaction_id: chargeData.transaction_id ?? null,
@@ -241,6 +292,17 @@ export async function POST(req: NextRequest) {
         expires_at: expiresAt,
       })
       .eq("id", orderRow.id);
+
+    if (updateError) {
+      console.error("[POST /api/orders/create] Update Midtrans fields failed:", updateError);
+      return NextResponse.json(
+        {
+          error: `Transaksi Midtrans berhasil dibuat, tetapi gagal menyimpan detail pembayaran: ${updateError.message}`,
+          orderId: orderRow.id,
+        },
+        { status: 500 }
+      );
+    }
 
     return NextResponse.json({
       orderId: orderRow.id,

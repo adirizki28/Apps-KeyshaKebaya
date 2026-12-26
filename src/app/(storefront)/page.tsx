@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Flame } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { Header } from "@/components/storefront/Header";
@@ -24,6 +25,7 @@ function CategoryFilterSkeleton() {
 }
 
 async function CategoryFilterLoader() {
+  await connection();
   const supabase = await createClient();
   const { data: categories } = await supabase
     .from("categories")
@@ -49,6 +51,7 @@ async function ProductGrid({
 }: {
   searchParamsPromise: Promise<{ kategori?: string | string[] }>;
 }) {
+  await connection();
   const params = await searchParamsPromise;
   const rawCategory = Array.isArray(params.kategori)
     ? params.kategori[0]
