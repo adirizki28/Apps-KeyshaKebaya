@@ -1,49 +1,202 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
-import dynamic from "next/dynamic";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2, MapPinCheck, Phone, User } from "lucide-react";
+import { Check, ChevronDown, Loader2, Phone, Search, User } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/storefront/Header";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import type { Address, AddressLabel } from "@/types/database";
 
-const AddressMapPicker = dynamic(
-  () =>
-    import("@/components/storefront/AddressMapPicker").then(
-      (mod) => mod.AddressMapPicker
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex h-56 w-full items-center justify-center border border-border bg-muted text-base text-muted-foreground">
-        Memuat peta...
-      </div>
-    ),
-  }
-);
-
+const WILAYAH_API_BASE = "https://www.emsifa.com/api-wilayah-indonesia/api";
 const ADDRESS_LABELS: AddressLabel[] = ["Rumah", "Kantor", "Lainnya"];
 
-interface NominatimAddress {
-  state?: string;
-  city?: string;
-  town?: string;
-  county?: string;
-  regency?: string;
-  city_district?: string;
-  suburb?: string;
-  municipality?: string;
-  village?: string;
-  hamlet?: string;
-  neighbourhood?: string;
-  postcode?: string;
-  road?: string;
-  house_number?: string;
+interface WilayahItem {
+  id: string;
+  name: string;
+}
+
+function toTitleCase(input: string): string {
+  return input
+    .toLowerCase()
+    .split(" ")
+    .map((word) => {
+      if (!word) return "";
+      if (word === "dki" || word === "diy") return word.toUpperCase();
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(" ");
+}
+
+function SelectWrapper({
+  id,
+  value,
+  disabled,
+  loading,
+  placeholder,
+  options,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  disabled?: boolean;
+  loading?: boolean;
+  placeholder: string;
+  options: WilayahItem[];
+  required?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setOpen(false);
+        setSearch("");
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [open]);
+
+  useEffect(() => {
+    if (open && searchInputRef.current) {
+      searchInputRef.current.focus();
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (disabled) {
+      setOpen(false);
+      setSearch("");
+    }
+  }, [disabled]);
+
+  const selectedOption = options.find((item) => item.id === value);
+  const query = search.trim().toLowerCase();
+  const filteredOptions = query
+    ? options.filter((item) => item.name.toLowerCase().includes(query))
+    : options;
+
+  const isDisabled = Boolean(disabled || loading);
+
+  return (
+    <div ref={containerRef} className="relative w-full">
+      <button
+        id={id}
+        type="button"
+        disabled={isDisabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => {
+          if (isDisabled) return;
+          setOpen((prev) => !prev);
+          setSearch("");
+        }}
+        className={cn(
+          "flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-none border bg-card px-4 text-left text-base outline-none transition-colors disabled:cursor-not-allowed disabled:bg-background disabled:text-placeholder",
+          open ? "border-primary" : "border-border",
+          selectedOption ? "text-foreground" : "text-placeholder"
+        )}
+      >
+        <span className="truncate">
+          {loading
+            ? "Memuat..."
+            : selectedOption
+              ? toTitleCase(selectedOption.name)
+              : placeholder}
+        </span>
+        {loading ? (
+          <Loader2
+            className="h-4 w-4 shrink-0 animate-spin text-placeholder"
+            strokeWidth={1.5}
+          />
+        ) : (
+          <ChevronDown
+            className={cn(
+              "h-4 w-4 shrink-0 text-placeholder transition-transform duration-150",
+              open && "rotate-180 text-primary"
+            )}
+            strokeWidth={1.5}
+          />
+        )}
+      </button>
+
+      {open ? (
+        <div
+          role="listbox"
+          className="absolute right-0 left-0 z-50 mt-1 flex max-h-60 flex-col border border-border bg-card"
+        >
+          <div className="sticky top-0 flex items-center gap-2 border-b border-divider bg-card px-3 py-2">
+            <Search
+              className="h-3.5 w-3.5 shrink-0 text-placeholder"
+              strokeWidth={1.5}
+            />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari..."
+              className="w-full bg-transparent text-base text-foreground outline-none placeholder:text-placeholder"
+            />
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {filteredOptions.length === 0 ? (
+              <p className="px-4 py-3 text-base text-placeholder">
+                Wilayah tidak ditemukan
+              </p>
+            ) : (
+              filteredOptions.map((item) => {
+                const isSelected = item.id === value;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      onChange(item.id);
+                      setOpen(false);
+                      setSearch("");
+                    }}
+                    className={cn(
+                      "flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-left text-base transition-colors",
+                      isSelected
+                        ? "bg-background font-medium text-primary"
+                        : "text-foreground hover:bg-background"
+                    )}
+                  >
+                    <span className="truncate">{toTitleCase(item.name)}</span>
+                    {isSelected ? (
+                      <Check
+                        className="h-4 w-4 shrink-0 text-primary"
+                        strokeWidth={1.75}
+                      />
+                    ) : null}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function TambahAlamatForm() {
@@ -53,24 +206,36 @@ function TambahAlamatForm() {
 
   const [recipientName, setRecipientName] = useState("");
   const [phone, setPhone] = useState("");
-  const [province, setProvince] = useState("");
-  const [city, setCity] = useState("");
-  const [district, setDistrict] = useState("");
-  const [village, setVillage] = useState("");
+
+  const [provinces, setProvinces] = useState<WilayahItem[]>([]);
+  const [regencies, setRegencies] = useState<WilayahItem[]>([]);
+  const [districts, setDistricts] = useState<WilayahItem[]>([]);
+  const [villages, setVillages] = useState<WilayahItem[]>([]);
+
+  const [provinceId, setProvinceId] = useState("");
+  const [regencyId, setRegencyId] = useState("");
+  const [districtId, setDistrictId] = useState("");
+  const [villageId, setVillageId] = useState("");
+
+  const [provinceName, setProvinceName] = useState("");
+  const [cityName, setCityName] = useState("");
+  const [districtName, setDistrictName] = useState("");
+  const [villageName, setVillageName] = useState("");
+
+  const [loadingProvinces, setLoadingProvinces] = useState(false);
+  const [loadingRegencies, setLoadingRegencies] = useState(false);
+  const [loadingDistricts, setLoadingDistricts] = useState(false);
+  const [loadingVillages, setLoadingVillages] = useState(false);
+
   const [postalCode, setPostalCode] = useState("");
   const [fullAddress, setFullAddress] = useState("");
   const [label, setLabel] = useState<AddressLabel>("Rumah");
-
-  const [showMap, setShowMap] = useState(false);
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
-    null
-  );
-  const [isLocating, setIsLocating] = useState(false);
-  const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  // 1. Auth check + muat data alamat jika mode edit
   useEffect(() => {
     let active = true;
+
     async function checkAuthAndLoad() {
       const supabase = createClient();
       const {
@@ -98,17 +263,13 @@ function TambahAlamatForm() {
       const addr = data as Address;
       setRecipientName(addr.recipient_name ?? "");
       setPhone(addr.phone ?? "");
-      setProvince(addr.province ?? "");
-      setCity(addr.city ?? "");
-      setDistrict(addr.district ?? "");
-      setVillage(addr.village ?? "");
+      setProvinceName(addr.province ?? "");
+      setCityName(addr.city ?? "");
+      setDistrictName(addr.district ?? "");
+      setVillageName(addr.village ?? "");
       setPostalCode(addr.postal_code ?? "");
       setFullAddress(addr.full_address ?? "");
       setLabel(addr.label ?? "Rumah");
-      if (addr.latitude != null && addr.longitude != null) {
-        setCoords({ lat: addr.latitude, lng: addr.longitude });
-        setShowMap(true);
-      }
     }
 
     void checkAuthAndLoad();
@@ -117,90 +278,203 @@ function TambahAlamatForm() {
     };
   }, [editId, router]);
 
-  const reverseGeocode = useCallback(async (lat: number, lng: number) => {
-    setIsReverseGeocoding(true);
-    try {
-      const response = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=id`,
-        {
-          headers: {
-            Accept: "application/json",
-          },
-        }
-      );
+  // 2. Fetch Provinsi saat komponen dimuat
+  useEffect(() => {
+    let active = true;
 
-      if (!response.ok) {
-        throw new Error("Gagal mengambil detail lokasi");
+    async function fetchProvinces() {
+      setLoadingProvinces(true);
+      try {
+        const res = await fetch(`${WILAYAH_API_BASE}/provinces.json`);
+        if (!res.ok) throw new Error("Gagal memuat provinsi");
+        const data = (await res.json()) as WilayahItem[];
+        if (active) setProvinces(data);
+      } catch {
+        if (active) toast.error("Gagal memuat daftar provinsi.");
+      } finally {
+        if (active) setLoadingProvinces(false);
       }
-
-      const data = (await response.json()) as {
-        display_name?: string;
-        address?: NominatimAddress;
-      };
-
-      const addr = data.address ?? {};
-      const nextProvince = addr.state ?? "";
-      const nextCity = addr.city ?? addr.regency ?? addr.town ?? addr.county ?? "";
-      const nextDistrict =
-        addr.city_district ?? addr.municipality ?? addr.suburb ?? "";
-      const nextVillage =
-        addr.village ?? addr.hamlet ?? addr.neighbourhood ?? "";
-      const nextPostcode = addr.postcode ?? "";
-      const nextRoad = [addr.road, addr.house_number].filter(Boolean).join(" ");
-
-      if (nextProvince) setProvince(nextProvince);
-      if (nextCity) setCity(nextCity);
-      if (nextDistrict) setDistrict(nextDistrict);
-      if (nextVillage) setVillage(nextVillage);
-      if (nextPostcode) setPostalCode(nextPostcode);
-      if (nextRoad) {
-        setFullAddress(nextRoad);
-      } else if (data.display_name) {
-        setFullAddress(data.display_name.split(",").slice(0, 2).join(", "));
-      }
-    } catch {
-      toast.error("Tidak dapat mengambil detail alamat dari peta");
-    } finally {
-      setIsReverseGeocoding(false);
     }
+
+    void fetchProvinces();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const handleUseCurrentLocation = () => {
-    if (!navigator.geolocation) {
-      toast.error("Browser tidak mendukung fitur lokasi");
+  // Pre-select provinsi saat edit
+  useEffect(() => {
+    if (!editId || provinceId || !provinceName || provinces.length === 0) return;
+    const match = provinces.find(
+      (p) => p.name.toLowerCase() === provinceName.toLowerCase()
+    );
+    if (match) setProvinceId(match.id);
+  }, [editId, provinceId, provinceName, provinces]);
+
+  // 3. Fetch Kota/Kabupaten saat Provinsi dipilih
+  useEffect(() => {
+    if (!provinceId) {
+      setRegencies([]);
       return;
     }
 
-    setIsLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const lat = position.coords.latitude;
-        const lng = position.coords.longitude;
-        setCoords({ lat, lng });
-        setShowMap(true);
-        setIsLocating(false);
-        void reverseGeocode(lat, lng);
-      },
-      () => {
-        setIsLocating(false);
-        // Fallback ke titik default Sukabumi jika izin ditolak, agar user tetap bisa geser pin
-        setCoords({ lat: -6.9219, lng: 106.9277 });
-        setShowMap(true);
-        toast.error(
-          "Izin lokasi ditolak. Silakan pilih titik lokasi secara manual di peta."
+    let active = true;
+    async function fetchRegencies() {
+      setLoadingRegencies(true);
+      try {
+        const res = await fetch(
+          `${WILAYAH_API_BASE}/regencies/${provinceId}.json`
         );
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
+        if (!res.ok) throw new Error("Gagal memuat kota/kabupaten");
+        const data = (await res.json()) as WilayahItem[];
+        if (active) setRegencies(data);
+      } catch {
+        if (active) toast.error("Gagal memuat daftar kota/kabupaten.");
+      } finally {
+        if (active) setLoadingRegencies(false);
+      }
+    }
+
+    void fetchRegencies();
+    return () => {
+      active = false;
+    };
+  }, [provinceId]);
+
+  // Pre-select kota saat edit
+  useEffect(() => {
+    if (!editId || regencyId || !cityName || regencies.length === 0) return;
+    const match = regencies.find(
+      (r) => r.name.toLowerCase() === cityName.toLowerCase()
     );
+    if (match) setRegencyId(match.id);
+  }, [editId, regencyId, cityName, regencies]);
+
+  // 4. Fetch Kecamatan saat Kota dipilih
+  useEffect(() => {
+    if (!regencyId) {
+      setDistricts([]);
+      return;
+    }
+
+    let active = true;
+    async function fetchDistricts() {
+      setLoadingDistricts(true);
+      try {
+        const res = await fetch(
+          `${WILAYAH_API_BASE}/districts/${regencyId}.json`
+        );
+        if (!res.ok) throw new Error("Gagal memuat kecamatan");
+        const data = (await res.json()) as WilayahItem[];
+        if (active) setDistricts(data);
+      } catch {
+        if (active) toast.error("Gagal memuat daftar kecamatan.");
+      } finally {
+        if (active) setLoadingDistricts(false);
+      }
+    }
+
+    void fetchDistricts();
+    return () => {
+      active = false;
+    };
+  }, [regencyId]);
+
+  // Pre-select kecamatan saat edit
+  useEffect(() => {
+    if (!editId || districtId || !districtName || districts.length === 0) return;
+    const match = districts.find(
+      (d) => d.name.toLowerCase() === districtName.toLowerCase()
+    );
+    if (match) setDistrictId(match.id);
+  }, [editId, districtId, districtName, districts]);
+
+  // 5. Fetch Desa/Kelurahan saat Kecamatan dipilih
+  useEffect(() => {
+    if (!districtId) {
+      setVillages([]);
+      return;
+    }
+
+    let active = true;
+    async function fetchVillages() {
+      setLoadingVillages(true);
+      try {
+        const res = await fetch(
+          `${WILAYAH_API_BASE}/villages/${districtId}.json`
+        );
+        if (!res.ok) throw new Error("Gagal memuat desa/kelurahan");
+        const data = (await res.json()) as WilayahItem[];
+        if (active) setVillages(data);
+      } catch {
+        if (active) toast.error("Gagal memuat daftar desa/kelurahan.");
+      } finally {
+        if (active) setLoadingVillages(false);
+      }
+    }
+
+    void fetchVillages();
+    return () => {
+      active = false;
+    };
+  }, [districtId]);
+
+  // Pre-select desa saat edit
+  useEffect(() => {
+    if (!editId || villageId || !villageName || villages.length === 0) return;
+    const match = villages.find(
+      (v) => v.name.toLowerCase() === villageName.toLowerCase()
+    );
+    if (match) setVillageId(match.id);
+  }, [editId, villageId, villageName, villages]);
+
+  const handleProvinceChange = (nextId: string) => {
+    setProvinceId(nextId);
+    const found = provinces.find((p) => p.id === nextId);
+    setProvinceName(found ? toTitleCase(found.name) : "");
+
+    // Reset semua level di bawahnya
+    setRegencyId("");
+    setCityName("");
+    setRegencies([]);
+    setDistrictId("");
+    setDistrictName("");
+    setDistricts([]);
+    setVillageId("");
+    setVillageName("");
+    setVillages([]);
   };
 
-  const handleMapChange = useCallback(
-    (lat: number, lng: number) => {
-      setCoords({ lat, lng });
-      void reverseGeocode(lat, lng);
-    },
-    [reverseGeocode]
-  );
+  const handleRegencyChange = (nextId: string) => {
+    setRegencyId(nextId);
+    const found = regencies.find((r) => r.id === nextId);
+    setCityName(found ? toTitleCase(found.name) : "");
+
+    // Reset kecamatan & desa
+    setDistrictId("");
+    setDistrictName("");
+    setDistricts([]);
+    setVillageId("");
+    setVillageName("");
+    setVillages([]);
+  };
+
+  const handleDistrictChange = (nextId: string) => {
+    setDistrictId(nextId);
+    const found = districts.find((d) => d.id === nextId);
+    setDistrictName(found ? toTitleCase(found.name) : "");
+
+    // Reset desa
+    setVillageId("");
+    setVillageName("");
+    setVillages([]);
+  };
+
+  const handleVillageChange = (nextId: string) => {
+    setVillageId(nextId);
+    const found = villages.find((v) => v.id === nextId);
+    setVillageName(found ? toTitleCase(found.name) : "");
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,8 +482,8 @@ function TambahAlamatForm() {
     if (
       !recipientName.trim() ||
       !phone.trim() ||
-      !province.trim() ||
-      !city.trim() ||
+      !provinceName.trim() ||
+      !cityName.trim() ||
       !postalCode.trim() ||
       !fullAddress.trim()
     ) {
@@ -236,15 +510,13 @@ function TambahAlamatForm() {
           .update({
             recipient_name: recipientName.trim(),
             phone: phone.trim(),
-            province: province.trim(),
-            city: city.trim(),
-            district: district.trim() || null,
-            village: village.trim() || null,
+            province: provinceName.trim(),
+            city: cityName.trim(),
+            district: districtName.trim() || null,
+            village: villageName.trim() || null,
             postal_code: postalCode.trim(),
             full_address: fullAddress.trim(),
             label,
-            latitude: coords?.lat ?? null,
-            longitude: coords?.lng ?? null,
           })
           .eq("id", editId)
           .eq("user_id", user.id);
@@ -259,7 +531,6 @@ function TambahAlamatForm() {
         return;
       }
 
-      // Cek apakah ini alamat pertama user
       const { count } = await supabase
         .from("addresses")
         .select("id", { count: "exact", head: true })
@@ -271,15 +542,15 @@ function TambahAlamatForm() {
         user_id: user.id,
         recipient_name: recipientName.trim(),
         phone: phone.trim(),
-        province: province.trim(),
-        city: city.trim(),
-        district: district.trim() || null,
-        village: village.trim() || null,
+        province: provinceName.trim(),
+        city: cityName.trim(),
+        district: districtName.trim() || null,
+        village: villageName.trim() || null,
         postal_code: postalCode.trim(),
         full_address: fullAddress.trim(),
         label,
-        latitude: coords?.lat ?? null,
-        longitude: coords?.lng ?? null,
+        latitude: null,
+        longitude: null,
         is_default: isFirstAddress,
       });
 
@@ -304,38 +575,7 @@ function TambahAlamatForm() {
         title={editId ? "Ubah Alamat" : "Tambah Alamat"}
       />
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-8 px-4 py-6">
-        {/* Tombol Lokasi Saat Ini + Peta Interaktif */}
-        <div className="flex flex-col gap-3">
-          <button
-            type="button"
-            disabled={isLocating}
-            onClick={handleUseCurrentLocation}
-            className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 border border-accent bg-card px-5 text-base font-normal text-accent transition-colors hover:bg-background disabled:opacity-60"
-          >
-            {isLocating || isReverseGeocoding ? (
-              <Loader2 className="h-5 w-5 animate-spin" strokeWidth={1.5} />
-            ) : (
-              <MapPinCheck className="h-5 w-5" strokeWidth={1.5} />
-            )}
-            <span>
-              {isLocating
-                ? "Mencari lokasi..."
-                : isReverseGeocoding
-                  ? "Mengisi alamat dari peta..."
-                  : "Gunakan Lokasi Saat Ini"}
-            </span>
-          </button>
-
-          {showMap && coords ? (
-            <AddressMapPicker
-              latitude={coords.lat}
-              longitude={coords.lng}
-              onChange={handleMapChange}
-            />
-          ) : null}
-        </div>
-
+      <form onSubmit={handleSubmit} className="flex flex-col gap-6 px-4 py-6">
         {/* Informasi Penerima */}
         <section className="flex flex-col gap-4">
           <h2 className="text-h3 font-medium text-primary">
@@ -392,7 +632,7 @@ function TambahAlamatForm() {
           </div>
         </section>
 
-        {/* Detail Alamat */}
+        {/* Detail Alamat (Cascading Wilayah Indonesia) */}
         <section className="flex flex-col gap-4">
           <h2 className="text-h3 font-medium text-primary">Detail Alamat</h2>
 
@@ -404,30 +644,33 @@ function TambahAlamatForm() {
               >
                 Provinsi
               </Label>
-              <Input
+              <SelectWrapper
                 id="province"
-                value={province}
-                onChange={(e) => setProvince(e.target.value)}
-                placeholder="Pilih atau masukkan Provinsi"
+                value={provinceId}
+                loading={loadingProvinces}
+                placeholder="Pilih Provinsi"
+                options={provinces}
                 required
-                className="h-11 rounded-none border-border bg-card px-4 text-base text-foreground placeholder:text-placeholder"
+                onChange={handleProvinceChange}
               />
             </div>
 
             <div className="flex flex-col gap-1">
               <Label
-                htmlFor="city"
+                htmlFor="regency"
                 className="text-base font-normal text-primary"
               >
-                Kota
+                Kota / Kabupaten
               </Label>
-              <Input
-                id="city"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                placeholder="Pilih atau masukkan Kota/Kabupaten"
+              <SelectWrapper
+                id="regency"
+                value={regencyId}
+                disabled={!provinceId}
+                loading={loadingRegencies}
+                placeholder="Pilih Kota / Kabupaten"
+                options={regencies}
                 required
-                className="h-11 rounded-none border-border bg-card px-4 text-base text-foreground placeholder:text-placeholder"
+                onChange={handleRegencyChange}
               />
             </div>
 
@@ -438,12 +681,15 @@ function TambahAlamatForm() {
               >
                 Kecamatan
               </Label>
-              <Input
+              <SelectWrapper
                 id="district"
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                placeholder="Masukkan Kecamatan"
-                className="h-11 rounded-none border-border bg-card px-4 text-base text-foreground placeholder:text-placeholder"
+                value={districtId}
+                disabled={!regencyId}
+                loading={loadingDistricts}
+                placeholder="Pilih Kecamatan"
+                options={districts}
+                required
+                onChange={handleDistrictChange}
               />
             </div>
 
@@ -452,14 +698,17 @@ function TambahAlamatForm() {
                 htmlFor="village"
                 className="text-base font-normal text-primary"
               >
-                Desa/Kelurahan
+                Desa / Kelurahan
               </Label>
-              <Input
+              <SelectWrapper
                 id="village"
-                value={village}
-                onChange={(e) => setVillage(e.target.value)}
-                placeholder="Masukkan Desa/Kelurahan"
-                className="h-11 rounded-none border-border bg-card px-4 text-base text-foreground placeholder:text-placeholder"
+                value={villageId}
+                disabled={!districtId}
+                loading={loadingVillages}
+                placeholder="Pilih Desa / Kelurahan"
+                options={villages}
+                required
+                onChange={handleVillageChange}
               />
             </div>
 
@@ -468,14 +717,17 @@ function TambahAlamatForm() {
                 htmlFor="postal_code"
                 className="text-base font-normal text-primary"
               >
-                Kode POS
+                Kode Pos
               </Label>
               <Input
                 id="postal_code"
                 inputMode="numeric"
                 value={postalCode}
-                onChange={(e) => setPostalCode(e.target.value)}
-                placeholder="Kode POS"
+                onChange={(e) =>
+                  setPostalCode(e.target.value.replace(/\D/g, ""))
+                }
+                placeholder="Masukkan Kode Pos"
+                maxLength={5}
                 required
                 className="h-11 rounded-none border-border bg-card px-4 text-base text-foreground placeholder:text-placeholder"
               />
@@ -486,15 +738,16 @@ function TambahAlamatForm() {
                 htmlFor="full_address"
                 className="text-base font-normal text-primary"
               >
-                Nama Jalan/Patokan
+                Detail Alamat / Patokan Rumah
               </Label>
-              <Input
+              <Textarea
                 id="full_address"
                 value={fullAddress}
                 onChange={(e) => setFullAddress(e.target.value)}
-                placeholder="Masukkan Nama Jalan/Patokan Alamat"
+                placeholder="Nama jalan, RT/RW, nomor rumah, atau patokan kurir"
+                rows={3}
                 required
-                className="h-11 rounded-none border-border bg-card px-4 text-base text-foreground placeholder:text-placeholder"
+                className="rounded-none border-border bg-card px-4 py-3 text-base text-foreground placeholder:text-placeholder"
               />
             </div>
 
@@ -511,7 +764,7 @@ function TambahAlamatForm() {
                       type="button"
                       onClick={() => setLabel(item)}
                       className={cn(
-                        "cursor-pointer px-2 py-1 text-base font-normal transition-colors",
+                        "cursor-pointer px-3 py-1.5 text-base font-normal transition-colors",
                         isActive
                           ? "bg-primary text-primary-foreground"
                           : "bg-background text-primary hover:bg-secondary"
@@ -531,7 +784,7 @@ function TambahAlamatForm() {
           disabled={isSaving}
           className="flex h-11 w-full cursor-pointer items-center justify-center bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isSaving ? "Menyimpan..." : "Simpan Perubahan"}
+          {isSaving ? "Menyimpan..." : "Simpan Alamat"}
         </button>
       </form>
     </div>

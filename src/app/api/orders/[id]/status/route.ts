@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { sendPaymentSuccessEmail } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { OrderStatus } from "@/types/database";
@@ -44,7 +45,9 @@ export async function GET(
     const admin = createAdminClient();
     const { data: order, error } = await admin
       .from("orders")
-      .select("id, order_number, midtrans_order_id, status, user_id")
+      .select(
+        "id, order_number, midtrans_order_id, status, user_id, customer_name, customer_email, total_amount, payment_method"
+      )
       .eq("id", id)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -91,6 +94,28 @@ export async function GET(
         updatePayload.paid_at = new Date().toISOString();
       }
       await admin.from("orders").update(updatePayload).eq("id", order.id);
+
+      if (nextStatus === "paid") {
+        const recipient = order.customer_email || user.email;
+        if (recipient) {
+          try {
+            await sendPaymentSuccessEmail({
+              to: recipient,
+              customerName: order.customer_name,
+              orderId: order.id,
+              orderNumber: order.order_number,
+              totalAmount: order.total_amount,
+              paymentMethod: order.payment_method,
+            });
+          } catch (emailErr) {
+            console.error(
+              "[GET /api/orders/[id]/status] Gagal kirim email pembayaran:",
+              emailErr
+            );
+          }
+        }
+      }
+
       return NextResponse.json({ status: nextStatus, synced: true });
     }
 

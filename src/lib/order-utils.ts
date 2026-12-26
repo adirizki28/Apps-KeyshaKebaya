@@ -104,3 +104,42 @@ export function buildWhatsAppUrl(
   const base = `https://wa.me/${normalized}`;
   return message ? `${base}?text=${encodeURIComponent(message)}` : base;
 }
+
+const COURIER_LABELS: Record<string, string> = {
+  jnt: "J&T Express",
+  jne: "JNE",
+  sicepat: "SiCepat",
+  anteraja: "AnterAja",
+  pos: "POS Indonesia",
+  tiki: "TIKI",
+  grab: "GrabExpress",
+  gojek: "GoSend",
+};
+
+const SERVICE_LABELS: Record<string, string> = {
+  ez: "EZ",
+  reg: "Reguler",
+  yes: "YES",
+  oke: "OKE",
+  jtr: "Trucking (JTR)",
+  best: "BEST",
+  halu: "HALU",
+  gokil: "GOKIL",
+  ctc: "CTC",
+  ctcyes: "CTC YES",
+};
+
+export function formatCourierLabel(
+  courier: string | null | undefined,
+  service?: string | null
+): { courierLabel: string; serviceLabel: string } {
+  const cKey = (courier ?? "").trim().toLowerCase();
+  const sKey = (service ?? "").trim().toLowerCase();
+
+  const courierLabel = COURIER_LABELS[cKey] ?? (courier ?? "").trim();
+  const serviceLabel =
+    SERVICE_LABELS[sKey] ??
+    (service ? service.trim().replace(/\b\w/g, (ch) => ch.toUpperCase()) : "");
+
+  return { courierLabel, serviceLabel };
+}

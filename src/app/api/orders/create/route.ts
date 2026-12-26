@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { sendOrderCreatedEmail } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -37,7 +38,9 @@ interface CreateOrderBody {
     postal_code: string;
   };
   shipping: {
+    courier_code?: string;
     courier_name: string;
+    courier_service?: string;
     service_name: string;
     price: number;
   };
@@ -173,8 +176,10 @@ export async function POST(req: NextRequest) {
         shipping_city: body.address.city,
         shipping_province: body.address.province,
         shipping_postal_code: body.address.postal_code,
-        shipping_courier: body.shipping.courier_name,
-        shipping_service: body.shipping.service_name,
+        shipping_courier:
+          body.shipping.courier_code || body.shipping.courier_name,
+        shipping_service:
+          body.shipping.courier_service || body.shipping.service_name,
         shipping_cost: shippingCost,
         subtotal,
         discount_amount: discountAmount,
@@ -302,6 +307,33 @@ export async function POST(req: NextRequest) {
         },
         { status: 500 }
       );
+    }
+
+    // 5. Kirim email notifikasi order dibuat (non-blocking)
+    if (user.email) {
+      try {
+        await sendOrderCreatedEmail({
+          to: user.email,
+          customerName: body.address.recipient_name,
+          orderId: orderRow.id,
+          orderNumber: orderRow.order_number,
+          items: body.items.map((item) => ({
+            name: item.name,
+            quantity: Math.max(1, item.quantity),
+            price: Math.round(item.price),
+          })),
+          subtotal,
+          shippingCost,
+          discountAmount,
+          totalAmount,
+          paymentMethod: body.payment_method,
+        });
+      } catch (emailErr) {
+        console.error(
+          "[POST /api/orders/create] Gagal kirim email order:",
+          emailErr
+        );
+      }
     }
 
     return NextResponse.json({

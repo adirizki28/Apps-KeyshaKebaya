@@ -1,7 +1,5 @@
-import { Suspense } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
-import { createClient } from "@/lib/supabase/server";
 import { cn, formatRupiah } from "@/lib/utils";
 import type { Product } from "@/types/database";
 
@@ -73,7 +71,7 @@ export function ProductCard({
               )}
             </div>
 
-            <div className="flex items-end gap-0.75 whitespace-nowrap">
+            <div className="flex items-end gap-[3px] whitespace-nowrap">
               <span className="text-base font-normal text-foreground">
                 {formatRupiah(product.price)}
               </span>
@@ -103,53 +101,5 @@ export function ProductCardSkeleton({ className }: { className?: string }) {
         <div className="h-4 w-2/3 animate-pulse bg-muted" />
       </div>
     </div>
-  );
-}
-
-interface ProductCardLoaderProps {
-  productId?: string;
-  slug?: string;
-  unitLabel?: string;
-  className?: string;
-}
-
-async function ProductCardFetcher({
-  productId,
-  slug,
-  unitLabel,
-  className,
-}: ProductCardLoaderProps) {
-  const supabase = await createClient();
-
-  let query = supabase.from("products").select("*").eq("is_active", true);
-
-  if (productId) {
-    query = query.eq("id", productId);
-  } else if (slug) {
-    query = query.eq("slug", slug);
-  } else {
-    return null;
-  }
-
-  const { data, error } = await query.maybeSingle<Product>();
-
-  if (error || !data) {
-    return null;
-  }
-
-  return (
-    <ProductCard
-      product={data}
-      unitLabel={unitLabel}
-      className={className}
-    />
-  );
-}
-
-export function DynamicProductCard(props: ProductCardLoaderProps) {
-  return (
-    <Suspense fallback={<ProductCardSkeleton className={props.className} />}>
-      <ProductCardFetcher {...props} />
-    </Suspense>
   );
 }

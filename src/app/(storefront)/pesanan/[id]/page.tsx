@@ -4,6 +4,7 @@ import { Suspense, use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Check,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -12,6 +13,7 @@ import {
   Truck,
 } from "lucide-react";
 import { toast } from "sonner";
+import type { TrackingHistoryItem } from "@/app/api/shipping/tracking/[orderId]/route";
 import { Header } from "@/components/storefront/Header";
 import { PAYMENT_METHOD_LABELS } from "@/components/storefront/CheckoutPayment";
 import {
@@ -22,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   buildWhatsAppUrl,
+  formatCourierLabel,
   formatDateTimeWIB,
   getOrderStatusMeta,
 } from "@/lib/order-utils";
@@ -34,6 +37,22 @@ interface OrderItemWithProduct extends OrderItem {
 
 interface OrderDetail extends Order {
   order_items: OrderItemWithProduct[];
+}
+
+const TRACKING_STEPS = [
+  { key: "pending", label: "Menunggu\nPembayaran" },
+  { key: "processing", label: "Sedang\nDisiapkan" },
+  { key: "shipped", label: "Dikirim" },
+  { key: "delivered", label: "Selesai" },
+] as const;
+
+function getStepIndex(status: string): number {
+  const s = status.toLowerCase();
+  if (s === "delivered" || s === "completed" || s === "selesai") return 3;
+  if (s === "shipped" || s === "dikirim") return 2;
+  if (s === "paid" || s === "processing" || s === "dikemas") return 1;
+  if (s === "pending" || s === "unpaid" || s === "belum bayar") return 0;
+  return -1;
 }
 
 function DetailPesananContent({
@@ -51,6 +70,11 @@ function DetailPesananContent({
   const [breakdownOpen, setBreakdownOpen] = useState(true);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [trackingHistory, setTrackingHistory] = useState<TrackingHistoryItem[]>(
+    []
+  );
+  const [trackingMessage, setTrackingMessage] = useState<string | null>(null);
+  const [loadingTracking, setLoadingTracking] = useState(false);
 
   const loadOrder = useCallback(async () => {
     setIsLoading(true);
@@ -96,6 +120,46 @@ function DetailPesananContent({
   useEffect(() => {
     void loadOrder();
   }, [loadOrder]);
+
+  useEffect(() => {
+    if (!order?.tracking_number) {
+      setTrackingHistory([]);
+      setTrackingMessage(null);
+      return;
+    }
+
+    let active = true;
+    async function loadTracking() {
+      setLoadingTracking(true);
+      try {
+        const res = await fetch(`/api/shipping/tracking/${order!.id}`, {
+          cache: "no-store",
+        });
+        const data = (await res.json()) as {
+          history?: TrackingHistoryItem[];
+          message?: string;
+        };
+        if (!active) return;
+        setTrackingHistory(Array.isArray(data.history) ? data.history : []);
+        setTrackingMessage(
+          "Riwayat pelacakan belum tersedia. Silakan cek kembali secara berkala."
+        );
+      } catch {
+        if (active) {
+          setTrackingMessage(
+            "Riwayat pelacakan belum tersedia. Silakan cek kembali secara berkala."
+          );
+        }
+      } finally {
+        if (active) setLoadingTracking(false);
+      }
+    }
+
+    void loadTracking();
+    return () => {
+      active = false;
+    };
+  }, [order?.id, order?.tracking_number]);
 
   const handleCopy = async (text: string, label: string) => {
     try {
@@ -204,6 +268,68 @@ function DetailPesananContent({
             ) : null}
           </div>
 
+          {/* Progress Stepper */}
+          {(() => {
+            const currentStep = getStepIndex(order.status);
+            if (currentStep < 0) return null;
+
+            return (
+              <div className="border-b border-divider pb-5">
+                <div className="relative flex items-start justify-between">
+                  {/* Track Background */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute top-3 right-[12%] left-[12%] h-[2px] bg-divider"
+                  />
+                  {/* Track Active */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute top-3 left-[12%] h-[2px] bg-primary transition-all duration-300"
+                    style={{
+                      width: `${(currentStep / (TRACKING_STEPS.length - 1)) * 76}%`,
+                    }}
+                  />
+
+                  {TRACKING_STEPS.map((step, index) => {
+                    const isCompleted = index < currentStep;
+                    const isCurrent = index === currentStep;
+                    return (
+                      <div
+                        key={step.key}
+                        className="relative z-10 flex w-1/4 flex-col items-center gap-1.5 text-center"
+                      >
+                        <div
+                          className={cn(
+                            "flex size-6 items-center justify-center border text-label font-semibold",
+                            isCompleted || isCurrent
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-card text-placeholder"
+                          )}
+                        >
+                          {isCompleted ? (
+                            <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
+                          ) : (
+                            index + 1
+                          )}
+                        </div>
+                        <span
+                          className={cn(
+                            "whitespace-pre-line text-label leading-tight",
+                            isCompleted || isCurrent
+                              ? "font-semibold text-primary"
+                              : "font-normal text-placeholder"
+                          )}
+                        >
+                          {step.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Info Pesanan */}
           <section className="flex flex-col gap-2 border-b border-divider pb-5 text-base">
             <div className="flex items-center justify-between gap-2">
@@ -243,42 +369,101 @@ function DetailPesananContent({
           </section>
 
           {/* Informasi Pengiriman */}
-          {order.shipping_courier || order.tracking_number ? (
+          {order.shipping_courier ||
+          order.tracking_number ||
+          order.status === "paid" ||
+          order.status === "processing" ? (
             <section className="flex flex-col gap-2 border-b border-divider pb-5">
               <h2 className="text-h3 font-medium text-primary">
                 Informasi Pengiriman
               </h2>
 
-              {order.shipping_courier ? (
-                <div className="flex items-center gap-2 text-h3 font-semibold text-primary">
-                  <Truck className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                  <span>{order.shipping_courier}</span>
-                  {order.shipping_service ? (
-                    <span className="text-caption font-normal text-muted-foreground">
-                      {order.shipping_service}
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
+              {order.shipping_courier
+                ? (() => {
+                    const { courierLabel, serviceLabel } = formatCourierLabel(
+                      order.shipping_courier,
+                      order.shipping_service
+                    );
+                    return (
+                      <div className="flex items-center gap-2 text-h3 font-semibold text-primary">
+                        <Truck className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                        <span>{courierLabel}</span>
+                        {serviceLabel ? (
+                          <span className="text-caption font-normal text-muted-foreground">
+                            {serviceLabel}
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })()
+                : null}
 
               {order.tracking_number ? (
-                <div className="flex items-center justify-between gap-2 pt-1 text-base">
-                  <span className="text-placeholder">No. Resi</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-primary">
-                      {order.tracking_number}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleCopy(order.tracking_number!, "No. Resi")
-                      }
-                      className="cursor-pointer border border-accent px-2 py-0.5 text-caption text-accent"
-                    >
-                      Salin
-                    </button>
+                <div className="flex flex-col gap-3 pt-1">
+                  <div className="flex items-center justify-between gap-2 text-base">
+                    <span className="text-placeholder">No. Resi</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-medium text-primary">
+                        {order.tracking_number}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopy(order.tracking_number!, "No. Resi")
+                        }
+                        className="cursor-pointer border border-accent px-2 py-0.5 text-caption text-accent transition-opacity hover:opacity-80"
+                      >
+                        Salin
+                      </button>
+                    </div>
                   </div>
+
+                  {/* Timeline Pelacakan Biteship */}
+                  {loadingTracking ? (
+                    <div className="flex flex-col gap-2 pt-1">
+                      <div className="h-4 w-2/3 animate-pulse bg-muted" />
+                      <div className="h-4 w-1/2 animate-pulse bg-muted" />
+                    </div>
+                  ) : trackingHistory.length > 0 ? (
+                    <ol className="flex flex-col gap-3 border-l border-divider pl-4">
+                      {trackingHistory.map((item, idx) => (
+                        <li
+                          key={`${item.updated_at}-${idx}`}
+                          className="relative flex flex-col gap-0.5 text-caption"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "absolute top-1 -left-[21px] size-2.5",
+                              idx === 0 ? "bg-primary" : "bg-border"
+                            )}
+                          />
+                          <span
+                            className={
+                              idx === 0
+                                ? "font-medium text-primary"
+                                : "text-muted-foreground"
+                            }
+                          >
+                            {item.note}
+                          </span>
+                          <span className="text-placeholder">
+                            {formatDateTimeWIB(item.updated_at)}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="text-caption text-muted-foreground">
+                      {trackingMessage ??
+                        "Riwayat pelacakan belum tersedia. Silakan cek kembali secara berkala."}
+                    </p>
+                  )}
                 </div>
+              ) : order.status === "paid" || order.status === "processing" ? (
+                <p className="pt-1 text-caption text-muted-foreground">
+                  Pesanan sedang disiapkan dan menunggu penjemputan kurir.
+                </p>
               ) : null}
             </section>
           ) : null}

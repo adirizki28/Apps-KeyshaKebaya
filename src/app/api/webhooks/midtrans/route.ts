@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { sendPaymentSuccessEmail } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { OrderStatus } from "@/types/database";
 import type { MidtransWebhookPayload } from "@/types/midtrans";
@@ -105,16 +106,38 @@ export async function POST(req: NextRequest) {
       updateData.paid_at = new Date().toISOString();
     }
 
-    const { error } = await admin
+    const { data: updatedOrder, error } = await admin
       .from("orders")
       .update(updateData)
-      .or(`midtrans_order_id.eq.${order_id},order_number.eq.${order_id}`);
+      .or(`midtrans_order_id.eq.${order_id},order_number.eq.${order_id}`)
+      .select(
+        "id, order_number, customer_name, customer_email, total_amount, payment_method"
+      )
+      .maybeSingle();
 
     if (error) {
       return NextResponse.json(
         { error: `Gagal memperbarui status pesanan: ${error.message}` },
         { status: 500 }
       );
+    }
+
+    if (mappedStatus === "paid" && updatedOrder?.customer_email) {
+      try {
+        await sendPaymentSuccessEmail({
+          to: updatedOrder.customer_email,
+          customerName: updatedOrder.customer_name,
+          orderId: updatedOrder.id,
+          orderNumber: updatedOrder.order_number,
+          totalAmount: updatedOrder.total_amount,
+          paymentMethod: updatedOrder.payment_method,
+        });
+      } catch (emailErr) {
+        console.error(
+          "[POST /api/webhooks/midtrans] Gagal kirim email pembayaran:",
+          emailErr
+        );
+      }
     }
 
     return NextResponse.json({

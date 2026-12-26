@@ -44,13 +44,15 @@ function CheckoutContent() {
     [items]
   );
 
-  // 300 gram per panel (1.5 x 2.5m), pembulatan berat tagihan per kg (1-3 panel = 1 kg, 4-6 panel = 2 kg, dst.)
-  const billedWeightKg = useMemo(
-    () => Math.max(1, Math.ceil((totalPanels * 300) / 1000)),
-    [totalPanels]
-  );
-
-  const totalWeightGrams = totalPanels * 300;
+  // 350 gram per panel sebagai default estimasi berat
+  const billedWeightKg = useMemo(() => {
+    const totalGrams = items.reduce(
+      (sum, item) =>
+        sum + (item.weight_grams > 0 ? item.weight_grams : 350) * item.quantity,
+      0
+    );
+    return Math.max(1, Math.ceil(totalGrams / 1000));
+  }, [items]);
 
   useEffect(() => {
     let active = true;
@@ -171,7 +173,9 @@ function CheckoutContent() {
             postal_code: address.postal_code,
           },
           shipping: {
+            courier_code: selectedShipping.courier_code,
             courier_name: selectedShipping.courier_name,
+            courier_service: selectedShipping.service_code,
             service_name: selectedShipping.service_name,
             price: selectedShipping.price,
           },
@@ -241,6 +245,7 @@ function CheckoutContent() {
                     price={item.price}
                     quantity={item.quantity}
                     stock={item.stock}
+                    showRemove={false}
                     className="bg-card"
                     onDecrement={() =>
                       updateQuantity(item.id, item.quantity - 1)
@@ -248,7 +253,6 @@ function CheckoutContent() {
                     onIncrement={() =>
                       updateQuantity(item.id, item.quantity + 1)
                     }
-                    onRemove={() => removeItem(item.id)}
                   />
                 </div>
               ))}
@@ -259,18 +263,19 @@ function CheckoutContent() {
         {/* 3. Pilihan Pengiriman */}
         <CheckoutShipping
           postalCode={address?.postal_code ?? null}
-          weightGrams={totalWeightGrams}
+          items={items}
           selectedRate={selectedShipping}
           onSelect={setSelectedShipping}
           onRatesUpdated={(nextRates) => {
             setSelectedShipping((current) => {
-              if (!current) return null;
+              if (nextRates.length === 0) return null;
+              if (!current) return nextRates[0];
               const matched = nextRates.find(
                 (r) =>
                   r.courier_code === current.courier_code &&
                   r.service_code === current.service_code
               );
-              return matched ?? null;
+              return matched ?? nextRates[0];
             });
           }}
         />

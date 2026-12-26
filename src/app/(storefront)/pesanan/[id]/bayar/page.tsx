@@ -14,6 +14,12 @@ import {
 import { toast } from "sonner";
 import { Header } from "@/components/storefront/Header";
 import { PAYMENT_METHOD_LABELS } from "@/components/storefront/CheckoutPayment";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { formatCountdown, formatDateTimeWIB } from "@/lib/order-utils";
 import { formatRupiah } from "@/lib/utils";
 import type { Order, OrderStatus } from "@/types/database";
@@ -66,6 +72,7 @@ function BayarPesananContent({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isChecking, setIsChecking] = useState(false);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loadOrder = useCallback(async () => {
@@ -144,40 +151,92 @@ function BayarPesananContent({
     }
   };
 
-  const handleCheckStatus = async () => {
-    if (!order || isChecking) return;
-    setIsChecking(true);
-    try {
-      const res = await fetch(`/api/orders/${order.id}/status`, {
-        cache: "no-store",
-      });
-      const data = (await res.json()) as {
-        status?: OrderStatus;
-        synced?: boolean;
-        error?: string;
-      };
+  const checkPaymentStatus = useCallback(
+    async (silent = false) => {
+      if (!order) return;
+      if (!silent) setIsChecking(true);
+      try {
+        const res = await fetch(`/api/orders/${order.id}/status`, {
+          cache: "no-store",
+        });
+        const data = (await res.json()) as {
+          status?: OrderStatus;
+          synced?: boolean;
+          error?: string;
+        };
 
-      if (!res.ok) {
-        toast.error(data.error ?? "Gagal mengecek status pembayaran.");
-        return;
-      }
-
-      if (data.status) {
-        setOrder((prev) => (prev ? { ...prev, status: data.status! } : prev));
-        if (data.status === "paid" || data.status === "processing") {
-          toast.success("Pembayaran telah diterima! Pesanan sedang dikemas.");
-        } else if (data.status === "cancelled" || data.status === "expired") {
-          toast.error("Pembayaran dibatalkan atau telah kedaluwarsa.");
-        } else {
-          toast.info("Pembayaran masih menunggu konfirmasi.");
+        if (!res.ok) {
+          if (!silent) {
+            toast.error(data.error ?? "Gagal mengecek status pembayaran.");
+          }
+          return;
         }
+
+        if (data.status) {
+          setOrder((prev) => (prev ? { ...prev, status: data.status! } : prev));
+          if (
+            data.status === "paid" ||
+            data.status === "processing" ||
+            data.status === "shipped" ||
+            data.status === "delivered"
+          ) {
+            setShowSuccessModal(true);
+          } else if (data.status === "cancelled" || data.status === "expired") {
+            if (!silent) {
+              toast.error("Pembayaran dibatalkan atau telah kedaluwarsa.");
+            }
+          } else if (!silent) {
+            toast.info("Pembayaran masih menunggu konfirmasi.");
+          }
+        }
+      } catch {
+        if (!silent) {
+          toast.error("Tidak dapat terhubung ke server.");
+        }
+      } finally {
+        if (!silent) setIsChecking(false);
       }
-    } catch {
-      toast.error("Tidak dapat terhubung ke server.");
-    } finally {
-      setIsChecking(false);
-    }
+    },
+    [order]
+  );
+
+  const handleCheckStatus = async () => {
+    if (isChecking) return;
+    await checkPaymentStatus(false);
   };
+
+  // Auto-polling tiap 5 detik + cek ulang saat tab/aplikasi kembali aktif
+  useEffect(() => {
+    if (!order || order.status !== "pending") return;
+
+    const interval = window.setInterval(() => {
+      void checkPaymentStatus(true);
+    }, 5000);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        void checkPaymentStatus(true);
+      }
+    };
+
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    };
+  }, [order, checkPaymentStatus]);
+
+  // Auto-redirect ke halaman berhasil setelah pop-up tampil ±1.8 detik
+  useEffect(() => {
+    if (!showSuccessModal || !order) return;
+    const timeout = window.setTimeout(() => {
+      router.replace(`/pesanan/${order.id}/berhasil`);
+    }, 1800);
+    return () => window.clearTimeout(timeout);
+  }, [showSuccessModal, order, router]);
 
   const isPending = order?.status === "pending";
   const isPaid =
@@ -443,7 +502,6 @@ function BayarPesananContent({
               </div>
             </>
           ) : null}
-
         </div>
       )}
 
@@ -482,6 +540,53 @@ function BayarPesananContent({
           </div>
         </div>
       ) : null}
+
+      {/* Pop-up Pembayaran Berhasil */}
+      <Dialog
+        open={showSuccessModal}
+        onOpenChange={(open) => {
+          setShowSuccessModal(open);
+          if (!open && order) {
+            router.replace(`/pesanan/${order.id}/berhasil`);
+          }
+        }}
+      >
+        <DialogContent className="max-w-xs rounded-none border-border bg-card p-6 text-center text-foreground">
+          <DialogHeader className="items-center">
+            <div className="mb-2 flex size-14 items-center justify-center bg-status-success-bg text-status-success-text">
+              <CheckCircle2 className="h-8 w-8" strokeWidth={1.75} />
+            </div>
+            <DialogTitle className="font-serif text-h1 font-normal text-foreground">
+              Pembayaran Berhasil
+            </DialogTitle>
+          </DialogHeader>
+
+          {order ? (
+            <div className="flex flex-col gap-2 pt-2 text-base">
+              <p className="text-muted-foreground">
+                Terima kasih! Pesananmu sedang kami siapkan.
+              </p>
+              <div className="flex flex-col gap-1 border-t border-divider pt-3 text-caption">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">No. Pesanan</span>
+                  <span className="font-medium text-primary">
+                    {order.order_number}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Total</span>
+                  <span className="font-semibold text-primary">
+                    {formatRupiah(order.total_amount)}
+                  </span>
+                </div>
+              </div>
+              <p className="pt-1 text-caption text-placeholder">
+                Mengalihkan ke ringkasan pesanan...
+              </p>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

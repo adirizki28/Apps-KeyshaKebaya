@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { Truck } from "lucide-react";
 import type { ShippingRateOption } from "@/app/api/shipping/rates/route";
+import type { CartItemData } from "@/components/storefront/CartProvider";
 import { cn, formatRupiah } from "@/lib/utils";
 
 export interface CheckoutShippingProps {
   postalCode: string | null;
-  weightGrams: number;
+  items: CartItemData[];
   selectedRate: ShippingRateOption | null;
   onSelect: (rate: ShippingRateOption) => void;
   onRatesUpdated?: (rates: ShippingRateOption[]) => void;
@@ -15,7 +16,7 @@ export interface CheckoutShippingProps {
 
 export function CheckoutShipping({
   postalCode,
-  weightGrams,
+  items,
   selectedRate,
   onSelect,
   onRatesUpdated,
@@ -24,8 +25,13 @@ export function CheckoutShipping({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const itemsKey = items
+    .map((i) => `${i.id}:${i.quantity}:${i.weight_grams || 350}`)
+    .join("|");
+
   useEffect(() => {
-    if (!postalCode) {
+    const cleanPostal = (postalCode ?? "").replace(/\D/g, "");
+    if (!cleanPostal || cleanPostal.length < 5 || items.length === 0) {
       setRates([]);
       setError(null);
       return;
@@ -41,8 +47,14 @@ export function CheckoutShipping({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            postal_code: postalCode,
-            weight_grams: Math.max(100, weightGrams),
+            destination_postal_code: cleanPostal,
+            items: items.map((item) => ({
+              name: item.name,
+              description: "1 Panel (1,5x2,5m)",
+              value: item.price,
+              weight: item.weight_grams > 0 ? item.weight_grams : 350,
+              quantity: item.quantity,
+            })),
           }),
         });
 
@@ -73,7 +85,8 @@ export function CheckoutShipping({
     return () => {
       active = false;
     };
-  }, [postalCode, weightGrams]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [postalCode, itemsKey]);
 
   return (
     <section className="flex w-full flex-col gap-2">
@@ -91,6 +104,10 @@ export function CheckoutShipping({
       ) : error ? (
         <div className="border border-destructive bg-status-action-bg p-4 text-base text-status-action-text">
           {error}
+        </div>
+      ) : rates.length === 0 ? (
+        <div className="border border-border bg-background p-4 text-base text-muted-foreground">
+          Tidak ada layanan kurir yang tersedia untuk kode pos ini.
         </div>
       ) : (
         <div className="flex flex-col gap-2">

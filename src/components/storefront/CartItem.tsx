@@ -12,8 +12,8 @@ export interface CartItemProps {
   stock: number;
   onIncrement: () => void;
   onDecrement: () => void;
-  onRemove: () => void;
-  onReplace?: () => void;
+  onRemove?: () => void;
+  showRemove?: boolean;
   className?: string;
 }
 
@@ -26,11 +26,12 @@ export function CartItem({
   onIncrement,
   onDecrement,
   onRemove,
-  onReplace,
+  showRemove = true,
   className,
 }: CartItemProps) {
   const canDecrement = quantity > 1;
   const canIncrement = quantity < stock;
+  const shouldShowRemove = showRemove && Boolean(onRemove);
 
   return (
     <div
@@ -59,29 +60,13 @@ export function CartItem({
           <div className="flex w-full flex-col gap-1">
             <p className="truncate text-h3 font-medium text-primary">{name}</p>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 text-caption font-normal text-muted-foreground">
-                <span className="whitespace-nowrap">1 Panel (1,5×2,5m)</span>
-                <span
-                  className="size-1 shrink-0 bg-divider"
-                  aria-hidden="true"
-                />
-                <span className="whitespace-nowrap">1 Kebaya</span>
-              </div>
-
-              {onReplace ? (
-                <button
-                  type="button"
-                  onClick={onReplace}
-                  className="cursor-pointer px-2 py-0.5 text-base font-normal text-primary transition-colors hover:text-muted-foreground"
-                >
-                  Ganti
-                </button>
-              ) : (
-                <span className="px-2 py-0.5 text-base font-normal text-primary">
-                  Ganti
-                </span>
-              )}
+            <div className="flex items-center gap-1 text-caption font-normal text-muted-foreground">
+              <span className="whitespace-nowrap">1 Panel (1,5×2,5m)</span>
+              <span
+                className="size-1 shrink-0 bg-divider"
+                aria-hidden="true"
+              />
+              <span className="whitespace-nowrap">1 Kebaya</span>
             </div>
           </div>
 
@@ -91,16 +76,23 @@ export function CartItem({
         </div>
       </div>
 
-      {/* Trash + Quantity Stepper */}
-      <div className="flex h-[82px] shrink-0 flex-col items-end justify-between">
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label={`Hapus ${name} dari keranjang`}
-          className="cursor-pointer p-0.5 text-muted-foreground transition-colors hover:text-destructive"
-        >
-          <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
-        </button>
+      {/* Trash (opsional) + Quantity Stepper */}
+      <div
+        className={cn(
+          "flex h-[82px] shrink-0 flex-col items-end",
+          shouldShowRemove ? "justify-between" : "justify-end"
+        )}
+      >
+        {shouldShowRemove ? (
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={`Hapus ${name} dari keranjang`}
+            className="cursor-pointer p-0.5 text-muted-foreground transition-colors hover:text-destructive"
+          >
+            <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
+          </button>
+        ) : null}
 
         <div className="flex items-center">
           <button
