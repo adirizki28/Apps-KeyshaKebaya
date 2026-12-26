@@ -10,6 +10,7 @@ export interface CheckoutShippingProps {
   weightGrams: number;
   selectedRate: ShippingRateOption | null;
   onSelect: (rate: ShippingRateOption) => void;
+  onRatesUpdated?: (rates: ShippingRateOption[]) => void;
 }
 
 export function CheckoutShipping({
@@ -17,6 +18,7 @@ export function CheckoutShipping({
   weightGrams,
   selectedRate,
   onSelect,
+  onRatesUpdated,
 }: CheckoutShippingProps) {
   const [rates, setRates] = useState<ShippingRateOption[]>([]);
   const [loading, setLoading] = useState(false);
@@ -58,6 +60,7 @@ export function CheckoutShipping({
         }
 
         setRates(data.pricing);
+        onRatesUpdated?.(data.pricing);
       } catch {
         if (!active) return;
         setError("Tidak dapat terhubung ke layanan ongkos kirim.");

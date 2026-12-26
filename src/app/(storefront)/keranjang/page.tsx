@@ -12,7 +12,7 @@ export default function KeranjangPage() {
 
   return (
     <div className="mx-auto min-h-screen max-w-md bg-background text-foreground">
-      <Header variant="subpage" title="Keranjang" />
+      <Header variant="subpage" title="Keranjang" backHref="/" />
 
       {items.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-5 px-4 py-16 text-center">

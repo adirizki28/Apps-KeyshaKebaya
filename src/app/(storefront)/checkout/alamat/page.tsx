@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/storefront/Header";
@@ -24,48 +24,44 @@ function formatFullAddress(address: Address): string {
   return parts.join(", ");
 }
 
-export default function PilihAlamatPage() {
+function PilihAlamatContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const isManageMode = searchParams.get("mode") === "manage";
+
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectingId, setSelectingId] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
+  const loadAddresses = useCallback(async () => {
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-    async function loadAddresses() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+    let query = supabase
+      .from("addresses")
+      .select("*")
+      .order("is_default", { ascending: false })
+      .order("created_at", { ascending: false });
 
-      let query = supabase
-        .from("addresses")
-        .select("*")
-        .order("is_default", { ascending: false })
-        .order("created_at", { ascending: false });
-
-      if (user) {
-        query = query.eq("user_id", user.id);
-      }
-
-      const { data, error } = await query;
-
-      if (!active) return;
-
-      if (error) {
-        toast.error(`Gagal memuat alamat: ${error.message}`);
-      } else {
-        setAddresses((data as Address[]) ?? []);
-      }
-      setIsLoading(false);
+    if (user) {
+      query = query.eq("user_id", user.id);
     }
 
-    void loadAddresses();
-    return () => {
-      active = false;
-    };
+    const { data, error } = await query;
+
+    if (error) {
+      toast.error(`Gagal memuat alamat: ${error.message}`);
+    } else {
+      setAddresses((data as Address[]) ?? []);
+    }
+    setIsLoading(false);
   }, []);
+
+  useEffect(() => {
+    void loadAddresses();
+  }, [loadAddresses]);
 
   const handleSelectAddress = async (selected: Address) => {
     if (selectingId) return;
@@ -94,15 +90,28 @@ export default function PilihAlamatPage() {
         .update({ is_default: true })
         .eq("id", selected.id);
 
+      if (isManageMode) {
+        if (error) {
+          toast.error(`Gagal mengubah alamat utama: ${error.message}`);
+          return;
+        }
+        toast.success("Alamat utama berhasil diperbarui.");
+        await loadAddresses();
+        return;
+      }
+
       if (error) {
-        // Fallback lewat query param jika update terhalang RLS
         router.push(`/checkout?addressId=${selected.id}`);
         return;
       }
 
       router.push("/checkout");
     } catch {
-      router.push(`/checkout?addressId=${selected.id}`);
+      if (isManageMode) {
+        toast.error("Terjadi kesalahan saat mengubah alamat utama.");
+      } else {
+        router.push(`/checkout?addressId=${selected.id}`);
+      }
     } finally {
       setSelectingId(null);
     }
@@ -110,7 +119,11 @@ export default function PilihAlamatPage() {
 
   return (
     <div className="mx-auto min-h-screen max-w-md bg-card pb-24 text-foreground">
-      <Header variant="subpage" title="Pilih Alamat Pengiriman" />
+      <Header
+        variant="subpage"
+        title={isManageMode ? "Alamat Tersimpan" : "Pilih Alamat Pengiriman"}
+        backHref={isManageMode ? "/akun" : "/checkout"}
+      />
 
       <div className="flex flex-col gap-2 px-4 py-4">
         {isLoading ? (
@@ -127,8 +140,9 @@ export default function PilihAlamatPage() {
               Belum ada alamat tersimpan
             </p>
             <p className="text-base text-muted-foreground">
-              Tambahkan alamat pengiriman terlebih dahulu untuk melanjutkan
-              checkout.
+              {isManageMode
+                ? "Tambahkan alamat pengiriman Anda agar proses checkout lebih cepat."
+                : "Tambahkan alamat pengiriman terlebih dahulu untuk melanjutkan checkout."}
             </p>
           </div>
         ) : (
@@ -187,5 +201,22 @@ export default function PilihAlamatPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function PilihAlamatPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto min-h-screen max-w-md bg-card text-foreground">
+          <Header variant="subpage" title="Alamat Tersimpan" backHref="/akun" />
+          <div className="flex flex-col gap-2 p-4">
+            <div className="h-24 w-full animate-pulse border border-divider bg-muted" />
+          </div>
+        </div>
+      }
+    >
+      <PilihAlamatContent />
+    </Suspense>
   );
 }

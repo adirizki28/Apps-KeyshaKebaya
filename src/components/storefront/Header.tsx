@@ -8,6 +8,7 @@ import Image from "next/image";
 export interface HeaderProps {
   variant?: "home" | "detail" | "subpage";
   title?: string;
+  backHref?: string;
   showWishlist?: boolean;
   isWishlisted?: boolean;
   onWishlistToggle?: () => void;
@@ -17,6 +18,7 @@ export interface HeaderProps {
 export function Header({
   variant = "home",
   title,
+  backHref,
   showWishlist = true,
   isWishlisted = false,
   onWishlistToggle,
@@ -61,7 +63,7 @@ export function Header({
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <button
                 type="button"
-                onClick={() => router.back()}
+                onClick={() => (backHref ? router.push(backHref) : router.back())}
                 aria-label="Kembali"
                 className="-ml-1.5 flex h-9 w-9 shrink-0 items-center justify-center text-foreground transition-colors hover:text-muted-foreground"
               >

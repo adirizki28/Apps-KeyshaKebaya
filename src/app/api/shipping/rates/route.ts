@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
     };
 
     const postalCode = String(body.postal_code ?? "").trim();
-    const weightGrams = Math.max(100, Number(body.weight_grams ?? 500) || 500);
+    const weightGrams = Math.max(100, Number(body.weight_grams ?? 300) || 300);
 
     if (!postalCode) {
       return NextResponse.json(
@@ -115,7 +115,7 @@ export async function GET(req: NextRequest) {
   const postalCode = (searchParams.get("postal_code") ?? "").trim();
   const weightGrams = Math.max(
     100,
-    Number(searchParams.get("weight_grams") ?? 500) || 500
+    Number(searchParams.get("weight_grams") ?? 300) || 300
   );
 
   if (!postalCode) {

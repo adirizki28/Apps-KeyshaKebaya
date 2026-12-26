@@ -34,6 +34,7 @@ export interface Product {
 
 export interface Order {
   id: string;
+  user_id?: string | null;
   order_number: string;
   customer_name: string;
   customer_email: string | null;
@@ -51,13 +52,17 @@ export interface Order {
   voucher_code: string | null;
   status: OrderStatus;
   payment_method: string | null;
-  tripay_reference: string | null;
-  tripay_merchant_ref: string | null;
+  midtrans_transaction_id?: string | null;
+  midtrans_order_id?: string | null;
+  va_number?: string | null;
+  qr_url?: string | null;
   payment_url: string | null;
   paid_at: string | null;
   biteship_order_id: string | null;
   tracking_number: string | null;
   notes: string | null;
+  expires_at?: string | null;
+  estimated_arrival?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -145,4 +150,13 @@ export interface Address {
   longitude: number | null;
   is_default: boolean;
   created_at: string;
+}
+
+export interface Profile {
+  id: string;
+  full_name: string | null;
+  phone: string | null;
+  avatar_url?: string | null;
+  updated_at?: string | null;
+  created_at?: string | null;
 }

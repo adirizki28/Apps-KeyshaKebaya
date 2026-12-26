@@ -1,0 +1,489 @@
+"use client";
+
+import { use, useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Headset,
+  Loader2,
+  Truck,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Header } from "@/components/storefront/Header";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  buildWhatsAppUrl,
+  formatDateTimeWIB,
+  getOrderStatusMeta,
+} from "@/lib/order-utils";
+import { createClient } from "@/lib/supabase/client";
+import { cn, formatRupiah } from "@/lib/utils";
+import type { Order, OrderItem, StoreSettings } from "@/types/database";
+
+interface OrderItemWithProduct extends OrderItem {
+  products?: { images?: string[] | null; name?: string | null } | null;
+}
+
+interface OrderDetail extends Order {
+  order_items: OrderItemWithProduct[];
+}
+
+export default function DetailPesananPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
+  const router = useRouter();
+
+  const [order, setOrder] = useState<OrderDetail | null>(null);
+  const [whatsappNumber, setWhatsappNumber] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [breakdownOpen, setBreakdownOpen] = useState(true);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  const loadOrder = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        router.replace(`/login?next=/pesanan/${id}`);
+        return;
+      }
+
+      const [orderRes, settingsRes] = await Promise.all([
+        supabase
+          .from("orders")
+          .select(
+            `
+            *,
+            order_items (
+              *,
+              products ( images, name )
+            )
+          `
+          )
+          .eq("id", id)
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("store_settings")
+          .select("whatsapp_number")
+          .limit(1)
+          .maybeSingle(),
+      ]);
+
+      if (orderRes.error || !orderRes.data) {
+        setOrder(null);
+      } else {
+        const fetched = orderRes.data as OrderDetail;
+        setOrder({
+          ...fetched,
+          order_items: fetched.order_items ?? [],
+        });
+      }
+
+      const settings = settingsRes.data as Pick<
+        StoreSettings,
+        "whatsapp_number"
+      > | null;
+      setWhatsappNumber(settings?.whatsapp_number ?? null);
+    } catch {
+      toast.error("Gagal memuat detail pesanan.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [id, router]);
+
+  useEffect(() => {
+    void loadOrder();
+  }, [loadOrder]);
+
+  const handleCopy = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${label} berhasil disalin.`);
+    } catch {
+      toast.error(`Gagal menyalin ${label.toLowerCase()}.`);
+    }
+  };
+
+  const handleCancelOrder = async () => {
+    if (!order) return;
+    setIsCancelling(true);
+    try {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        router.replace(`/login?next=/pesanan/${id}`);
+        return;
+      }
+
+      const { error } = await supabase
+        .from("orders")
+        .update({ status: "cancelled" })
+        .eq("id", order.id)
+        .eq("user_id", user.id);
+
+      if (error) {
+        toast.error(`Gagal membatalkan pesanan: ${error.message}`);
+        return;
+      }
+
+      setOrder((prev) => (prev ? { ...prev, status: "cancelled" } : prev));
+      setCancelOpen(false);
+      toast.success("Pesanan berhasil dibatalkan.");
+    } catch {
+      toast.error("Terjadi kesalahan saat membatalkan pesanan.");
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
+  const canCancel =
+    order !== null &&
+    (order.status === "pending" ||
+      order.status === "paid" ||
+      order.status === "processing");
+
+  const statusMeta = order ? getOrderStatusMeta(order.status) : null;
+  const adminWaUrl = buildWhatsAppUrl(
+    whatsappNumber,
+    order
+      ? `Halo Admin Keysha Kebaya, saya ingin bertanya tentang pesanan #${order.order_number}.`
+      : "Halo Admin Keysha Kebaya, saya ingin bertanya tentang pesanan saya."
+  );
+
+  const fullAddressText = order
+    ? [
+        order.shipping_address,
+        order.shipping_city,
+        order.shipping_province,
+        order.shipping_postal_code,
+      ]
+        .filter(Boolean)
+        .join(", ")
+    : "";
+
+  return (
+    <div className="mx-auto min-h-screen max-w-md bg-card pb-24 text-foreground">
+      <Header variant="subpage" title="Detail Pesanan" backHref="/pesanan" />
+
+      {isLoading ? (
+        <div className="flex flex-col gap-4 p-4">
+          <div className="h-16 w-full animate-pulse bg-muted" />
+          <div className="h-24 w-full animate-pulse bg-muted" />
+          <div className="h-24 w-full animate-pulse bg-muted" />
+          <div className="h-28 w-full animate-pulse bg-muted" />
+        </div>
+      ) : !order || !statusMeta ? (
+        <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
+          <p className="text-h3 font-medium text-foreground">
+            Pesanan tidak ditemukan
+          </p>
+          <p className="text-base text-muted-foreground">
+            Pesanan yang Anda cari tidak tersedia atau tidak dimiliki oleh akun
+            ini.
+          </p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-5 px-4 py-4">
+          {/* Status Banner */}
+          <div className={cn("flex flex-col gap-1 p-4", statusMeta.bannerClass)}>
+            <p className="text-h3 font-medium">{statusMeta.bannerTitle}</p>
+            {order.estimated_arrival ? (
+              <p className="text-caption opacity-90">
+                Estimasi tiba {order.estimated_arrival}
+              </p>
+            ) : null}
+          </div>
+
+          {/* Info Pesanan */}
+          <section className="flex flex-col gap-2 border-b border-divider pb-5 text-base">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-primary">No. Pesanan</span>
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-primary">
+                  {order.order_number}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopy(order.order_number, "No. Pesanan")
+                  }
+                  className="flex cursor-pointer items-center gap-1 border border-accent px-2.5 py-1 text-caption font-normal text-accent transition-colors hover:bg-background"
+                >
+                  <Copy className="h-3 w-3" strokeWidth={1.5} />
+                  <span>Salin</span>
+                </button>
+              </div>
+            </div>
+
+            {order.payment_method ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-placeholder">Metode Pembayaran</span>
+                <span className="text-muted-foreground">
+                  {order.payment_method}
+                </span>
+              </div>
+            ) : null}
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-placeholder">Waktu Pemesanan</span>
+              <span className="text-muted-foreground">
+                {formatDateTimeWIB(order.created_at)}
+              </span>
+            </div>
+          </section>
+
+          {/* Informasi Pengiriman */}
+          {order.shipping_courier || order.tracking_number ? (
+            <section className="flex flex-col gap-2 border-b border-divider pb-5">
+              <h2 className="text-h3 font-medium text-primary">
+                Informasi Pengiriman
+              </h2>
+
+              {order.shipping_courier ? (
+                <div className="flex items-center gap-2 text-h3 font-semibold text-primary">
+                  <Truck className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                  <span>{order.shipping_courier}</span>
+                  {order.shipping_service ? (
+                    <span className="text-caption font-normal text-muted-foreground">
+                      {order.shipping_service}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {order.tracking_number ? (
+                <div className="flex items-center justify-between gap-2 pt-1 text-base">
+                  <span className="text-placeholder">No. Resi</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-primary">
+                      {order.tracking_number}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopy(order.tracking_number!, "No. Resi")
+                      }
+                      className="cursor-pointer border border-accent px-2 py-0.5 text-caption text-accent"
+                    >
+                      Salin
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
+          {/* Alamat Pengiriman */}
+          <section className="flex flex-col gap-2 border-b border-divider pb-5">
+            <h2 className="text-h3 font-medium text-primary">
+              Alamat Pengiriman
+            </h2>
+            <div className="flex flex-col gap-1 text-base">
+              <p className="text-primary">
+                {order.customer_name} {order.customer_phone}
+              </p>
+              <p className="text-placeholder">{fullAddressText}</p>
+            </div>
+          </section>
+
+          {/* Daftar Produk */}
+          <section className="flex flex-col gap-2">
+            <h2 className="text-h3 font-medium text-primary">Pesanan</h2>
+
+            <div className="flex flex-col divide-y divide-divider border-y border-divider">
+              {order.order_items.map((item) => {
+                const thumb = item.products?.images?.[0] ?? null;
+                const variantText = [item.size, item.color]
+                  .filter(Boolean)
+                  .join(" • ");
+
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-start gap-3 py-3"
+                  >
+                    <div className="relative size-[82px] shrink-0 overflow-hidden bg-muted">
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={item.product_name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center px-1 text-center text-label text-placeholder">
+                          No Image
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex h-[82px] min-w-0 flex-1 flex-col justify-between">
+                      <div className="flex flex-col gap-1">
+                        <p className="truncate text-h3 font-medium text-primary">
+                          {item.product_name}
+                        </p>
+                        {variantText ? (
+                          <p className="truncate text-caption text-muted-foreground">
+                            {variantText}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-base text-primary">
+                        <span>{formatRupiah(item.unit_price)}</span>
+                        <span className="font-medium">x {item.quantity}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Rincian Pesanan */}
+          <section className="flex flex-col gap-2 pb-4">
+            <h2 className="text-h3 font-medium text-primary">
+              Rincian Pesanan
+            </h2>
+
+            {breakdownOpen ? (
+              <div className="flex flex-col gap-1 text-base font-normal">
+                <div className="flex items-center justify-between">
+                  <span className="text-placeholder">Subtotal</span>
+                  <span className="text-primary">
+                    {formatRupiah(order.subtotal)}
+                  </span>
+                </div>
+
+                {order.discount_amount > 0 ? (
+                  <div className="flex items-center justify-between">
+                    <span className="text-placeholder">Diskon</span>
+                    <span className="text-primary">
+                      - {formatRupiah(order.discount_amount)}
+                    </span>
+                  </div>
+                ) : null}
+
+                <div className="flex items-center justify-between">
+                  <span className="text-placeholder">Ongkos Kirim</span>
+                  <span className="text-primary">
+                    {formatRupiah(order.shipping_cost)}
+                  </span>
+                </div>
+              </div>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => setBreakdownOpen((prev) => !prev)}
+              className="flex cursor-pointer items-center justify-between pt-2 text-h3 font-medium text-primary"
+            >
+              <span>Total</span>
+              <span className="flex items-center gap-2">
+                <span>{formatRupiah(order.total_amount)}</span>
+                {breakdownOpen ? (
+                  <ChevronUp className="h-4 w-4" strokeWidth={1.75} />
+                ) : (
+                  <ChevronDown className="h-4 w-4" strokeWidth={1.75} />
+                )}
+              </span>
+            </button>
+          </section>
+        </div>
+      )}
+
+      {/* Sticky Bottom Bar */}
+      {order ? (
+        <div className="fixed right-0 bottom-0 left-0 z-40 border-t border-divider bg-card">
+          <div className="mx-auto grid max-w-md grid-cols-2 gap-3 p-4">
+            <button
+              type="button"
+              disabled={!canCancel}
+              onClick={() => setCancelOpen(true)}
+              className="flex h-11 cursor-pointer items-center justify-center bg-transparent px-4 text-base font-normal text-primary transition-opacity hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Batalkan Pesanan
+            </button>
+
+            {adminWaUrl ? (
+              <a
+                href={adminWaUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex h-11 items-center justify-center gap-2 border border-accent bg-card px-4 text-base font-normal text-accent transition-colors hover:bg-background"
+              >
+                <Headset className="h-4 w-4" strokeWidth={1.5} />
+                <span>Hubungi Admin</span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  toast.info("Nomor WhatsApp admin belum diatur di toko.")
+                }
+                className="flex h-11 cursor-pointer items-center justify-center gap-2 border border-accent bg-card px-4 text-base font-normal text-accent transition-colors hover:bg-background"
+              >
+                <Headset className="h-4 w-4" strokeWidth={1.5} />
+                <span>Hubungi Admin</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Konfirmasi Batal */}
+      <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+        <DialogContent className="max-w-sm rounded-none border-border bg-card p-5 text-foreground">
+          <DialogHeader>
+            <DialogTitle className="font-serif text-h1 font-normal text-foreground">
+              Batalkan Pesanan?
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-base text-muted-foreground">
+            Pesanan yang sudah dibatalkan tidak dapat diaktifkan kembali.
+          </p>
+          <div className="grid grid-cols-2 gap-2 pt-3">
+            <button
+              type="button"
+              disabled={isCancelling}
+              onClick={() => setCancelOpen(false)}
+              className="flex h-10 cursor-pointer items-center justify-center border border-border bg-card text-base text-primary"
+            >
+              Kembali
+            </button>
+            <button
+              type="button"
+              disabled={isCancelling}
+              onClick={() => void handleCancelOrder()}
+              className="flex h-10 cursor-pointer items-center justify-center gap-2 bg-destructive text-base text-destructive-foreground disabled:opacity-60"
+            >
+              {isCancelling ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                "Ya, Batalkan"
+              )}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

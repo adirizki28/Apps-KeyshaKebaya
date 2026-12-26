@@ -1,6 +1,9 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/client";
 import type { Banner } from "@/types/database";
 
 export function HeroBannerSkeleton() {
@@ -12,17 +15,45 @@ export function HeroBannerSkeleton() {
   );
 }
 
-export async function HeroBanner() {
-  const supabase = await createClient();
-  const { data: banners, error } = await supabase
-    .from("banners")
-    .select("*")
-    .eq("is_active", true)
-    .order("sort_order", { ascending: true })
-    .limit(1);
+export function HeroBanner() {
+  const [banner, setBanner] = useState<Banner | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const banner: Banner | null =
-    !error && banners && banners.length > 0 ? (banners[0] as Banner) : null;
+  useEffect(() => {
+    let active = true;
+
+    async function loadBanner() {
+      try {
+        const supabase = createClient();
+        const { data: banners, error } = await supabase
+          .from("banners")
+          .select("*")
+          .eq("is_active", true)
+          .order("sort_order", { ascending: true })
+          .limit(1);
+
+        if (!active) return;
+        setBanner(
+          !error && banners && banners.length > 0
+            ? (banners[0] as Banner)
+            : null
+        );
+      } catch {
+        if (active) setBanner(null);
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    }
+
+    void loadBanner();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (isLoading) {
+    return <HeroBannerSkeleton />;
+  }
 
   if (!banner) {
     return (

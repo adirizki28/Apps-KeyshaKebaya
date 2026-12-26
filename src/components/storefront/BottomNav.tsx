@@ -14,7 +14,7 @@ const NAV_ITEMS = [
 export function BottomNav() {
   const pathname = usePathname();
 
-  if (pathname.startsWith("/checkout")) {
+  if (pathname.startsWith("/checkout") || pathname.startsWith("/pesanan")) {
     return null;
   }
 

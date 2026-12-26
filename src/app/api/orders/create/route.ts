@@ -1,0 +1,258 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+import type {
+  MidtransChargeRequest,
+  MidtransChargeResponse,
+} from "@/types/midtrans";
+
+interface CreateOrderItemInput {
+  id: string;
+  name: string;
+  price: number;
+  quantity: number;
+  size?: string | null;
+  color?: string | null;
+  sku?: string | null;
+}
+
+interface CreateOrderBody {
+  items: CreateOrderItemInput[];
+  address: {
+    recipient_name: string;
+    phone: string;
+    full_address: string;
+    city: string;
+    province: string;
+    postal_code: string;
+  };
+  shipping: {
+    courier_name: string;
+    service_name: string;
+    price: number;
+  };
+  payment_method: "QRIS" | "SEABANK";
+  voucher_code?: string | null;
+  discount_amount?: number;
+  notes?: string | null;
+}
+
+const MIDTRANS_SANDBOX_CHARGE_URL = "https://api.sandbox.midtrans.com/v2/charge";
+
+function generateOrderNumber(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const rand = String(Math.floor(1000 + Math.random() * 9000));
+  return `KK-${y}${m}${d}-${rand}`;
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const serverKey = process.env.MIDTRANS_SERVER_KEY;
+    if (!serverKey) {
+      return NextResponse.json(
+        { error: "MIDTRANS_SERVER_KEY belum dikonfigurasi di server." },
+        { status: 500 }
+      );
+    }
+
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { error: "Silakan login terlebih dahulu untuk membuat pesanan." },
+        { status: 401 }
+      );
+    }
+
+    const body = (await req.json()) as CreateOrderBody;
+
+    if (!Array.isArray(body.items) || body.items.length === 0) {
+      return NextResponse.json(
+        { error: "Keranjang belanja kosong." },
+        { status: 400 }
+      );
+    }
+
+    if (!body.address || !body.shipping || !body.payment_method) {
+      return NextResponse.json(
+        { error: "Data alamat, pengiriman, atau pembayaran belum lengkap." },
+        { status: 400 }
+      );
+    }
+
+    const subtotal = body.items.reduce(
+      (sum, item) => sum + Math.round(item.price) * Math.max(1, item.quantity),
+      0
+    );
+    const shippingCost = Math.max(0, Math.round(body.shipping.price));
+    const discountAmount = Math.max(0, Math.round(body.discount_amount ?? 0));
+    const totalAmount = Math.max(1, subtotal + shippingCost - discountAmount);
+
+    const orderNumber = generateOrderNumber();
+    const midtransOrderId = orderNumber;
+    const defaultExpiresAt = new Date(
+      Date.now() + 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    const admin = createAdminClient();
+
+    // 1. Buat record order status pending di Supabase
+    const { data: orderRow, error: orderError } = await admin
+      .from("orders")
+      .insert({
+        user_id: user.id,
+        order_number: orderNumber,
+        customer_name: body.address.recipient_name,
+        customer_email: user.email ?? null,
+        customer_phone: body.address.phone,
+        shipping_address: body.address.full_address,
+        shipping_city: body.address.city,
+        shipping_province: body.address.province,
+        shipping_postal_code: body.address.postal_code,
+        shipping_courier: body.shipping.courier_name,
+        shipping_service: body.shipping.service_name,
+        shipping_cost: shippingCost,
+        subtotal,
+        discount_amount: discountAmount,
+        total_amount: totalAmount,
+        voucher_code: body.voucher_code ?? null,
+        status: "pending",
+        payment_method: body.payment_method,
+        midtrans_order_id: midtransOrderId,
+        expires_at: defaultExpiresAt,
+        notes: body.notes ?? null,
+      })
+      .select("id, order_number")
+      .single();
+
+    if (orderError || !orderRow) {
+      return NextResponse.json(
+        { error: `Gagal membuat pesanan: ${orderError?.message ?? "Unknown"}` },
+        { status: 500 }
+      );
+    }
+
+    // 2. Simpan order_items
+    const itemsPayload = body.items.map((item) => ({
+      order_id: orderRow.id,
+      product_id: item.id,
+      product_name: item.name,
+      product_sku: item.sku ?? item.id.slice(0, 8).toUpperCase(),
+      size: item.size ?? null,
+      color: item.color ?? null,
+      quantity: Math.max(1, item.quantity),
+      unit_price: Math.round(item.price),
+      subtotal: Math.round(item.price) * Math.max(1, item.quantity),
+    }));
+
+    const { error: itemsError } = await admin
+      .from("order_items")
+      .insert(itemsPayload);
+
+    if (itemsError) {
+      return NextResponse.json(
+        { error: `Gagal menyimpan item pesanan: ${itemsError.message}` },
+        { status: 500 }
+      );
+    }
+
+    // 3. Charge ke Midtrans Core API Sandbox
+    const isQris = body.payment_method === "QRIS";
+    const chargePayload: MidtransChargeRequest = {
+      payment_type: isQris ? "qris" : "bank_transfer",
+      transaction_details: {
+        order_id: midtransOrderId,
+        gross_amount: totalAmount,
+      },
+      customer_details: {
+        first_name: body.address.recipient_name,
+        email: user.email ?? undefined,
+        phone: body.address.phone,
+      },
+      ...(isQris
+        ? {
+            qris: {
+              acquirer: "gopay",
+            },
+          }
+        : {
+            bank_transfer: {
+              bank: "bca",
+            },
+          }),
+      custom_expiry: {
+        expiry_duration: 24,
+        unit: "hour",
+      },
+    };
+
+    const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString("base64")}`;
+
+    const midtransRes = await fetch(MIDTRANS_SANDBOX_CHARGE_URL, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: authHeader,
+      },
+      body: JSON.stringify(chargePayload),
+    });
+
+    const chargeData = (await midtransRes.json()) as MidtransChargeResponse;
+
+    if (!midtransRes.ok || !chargeData.status_code?.startsWith("2")) {
+      return NextResponse.json(
+        {
+          error:
+            chargeData.status_message ||
+            "Gagal membuat transaksi ke Midtrans Sandbox.",
+          orderId: orderRow.id,
+        },
+        { status: 502 }
+      );
+    }
+
+    const qrAction = chargeData.actions?.find(
+      (action) => action.name === "generate-qr-code"
+    );
+    const qrUrl = qrAction?.url ?? null;
+    const vaNumber =
+      chargeData.va_numbers?.[0]?.va_number ??
+      chargeData.permata_va_number ??
+      null;
+    const expiresAt = chargeData.expiry_time
+      ? new Date(chargeData.expiry_time.replace(" ", "T") + "+07:00").toISOString()
+      : defaultExpiresAt;
+
+    // 4. Update order dengan data pembayaran Midtrans
+    await admin
+      .from("orders")
+      .update({
+        midtrans_transaction_id: chargeData.transaction_id ?? null,
+        midtrans_order_id: chargeData.order_id ?? midtransOrderId,
+        va_number: vaNumber,
+        qr_url: qrUrl,
+        expires_at: expiresAt,
+      })
+      .eq("id", orderRow.id);
+
+    return NextResponse.json({
+      orderId: orderRow.id,
+      orderNumber: orderRow.order_number,
+      va_number: vaNumber,
+      qr_url: qrUrl,
+      expires_at: expiresAt,
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Terjadi kesalahan saat memproses pesanan." },
+      { status: 500 }
+    );
+  }
+}

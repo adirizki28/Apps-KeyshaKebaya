@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { ShippingRateOption } from "@/app/api/shipping/rates/route";
@@ -21,10 +21,11 @@ import { formatRupiah } from "@/lib/utils";
 import type { Address, Voucher } from "@/types/database";
 
 function CheckoutContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const addressIdParam = searchParams.get("addressId");
 
-  const { items, subtotal, updateQuantity, removeItem } = useCart();
+  const { items, subtotal, updateQuantity, removeItem, clearCart } = useCart();
 
   const [address, setAddress] = useState<Address | null>(null);
   const [addressLoading, setAddressLoading] = useState(true);
@@ -36,15 +37,20 @@ function CheckoutContent() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodCode | null>(
     null
   );
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const totalWeightGrams = useMemo(
-    () =>
-      items.reduce(
-        (sum, item) => sum + (item.weight_grams || 500) * item.quantity,
-        0
-      ),
+  const totalPanels = useMemo(
+    () => items.reduce((sum, item) => sum + item.quantity, 0),
     [items]
   );
+
+  // 300 gram per panel (1.5 x 2.5m), pembulatan berat tagihan per kg (1-3 panel = 1 kg, 4-6 panel = 2 kg, dst.)
+  const billedWeightKg = useMemo(
+    () => Math.max(1, Math.ceil((totalPanels * 300) / 1000)),
+    [totalPanels]
+  );
+
+  const totalWeightGrams = totalPanels * 300;
 
   useEffect(() => {
     let active = true;
@@ -127,16 +133,77 @@ function CheckoutContent() {
   const total = Math.max(0, subtotal + shippingCost - effectiveDiscount);
 
   const canPay =
+    !isSubmitting &&
     items.length > 0 &&
     Boolean(address) &&
     Boolean(selectedShipping) &&
     Boolean(paymentMethod);
 
-  const handlePayNow = () => {
-    if (!canPay) return;
-    toast.success(
-      `Pesanan siap dibayar sebesar ${formatRupiah(total)} via ${paymentMethod}.`
-    );
+  const handlePayNow = async () => {
+    if (!canPay || !address || !selectedShipping || !paymentMethod) return;
+
+    setIsSubmitting(true);
+    try {
+      const fullAddress = [
+        address.full_address,
+        address.village ? `Desa/Kel. ${address.village}` : null,
+        address.district ? `Kec. ${address.district}` : null,
+      ]
+        .filter(Boolean)
+        .join(", ");
+
+      const res = await fetch("/api/orders/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: items.map((item) => ({
+            id: item.id,
+            name: item.name,
+            price: item.price,
+            quantity: item.quantity,
+          })),
+          address: {
+            recipient_name: address.recipient_name,
+            phone: address.phone,
+            full_address: fullAddress,
+            city: address.city,
+            province: address.province,
+            postal_code: address.postal_code,
+          },
+          shipping: {
+            courier_name: selectedShipping.courier_name,
+            service_name: selectedShipping.service_name,
+            price: selectedShipping.price,
+          },
+          payment_method: paymentMethod,
+          voucher_code: appliedVoucher?.code ?? null,
+          discount_amount: effectiveDiscount,
+        }),
+      });
+
+      const data = (await res.json()) as {
+        orderId?: string;
+        error?: string;
+      };
+
+      if (res.status === 401) {
+        toast.error("Silakan login terlebih dahulu untuk membayar.");
+        router.push("/login?next=/checkout");
+        return;
+      }
+
+      if (!res.ok || !data.orderId) {
+        toast.error(data.error ?? "Gagal membuat pesanan. Silakan coba lagi.");
+        return;
+      }
+
+      clearCart();
+      router.push(`/pesanan/${data.orderId}/bayar`);
+    } catch {
+      toast.error("Terjadi kesalahan saat memproses pembayaran.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -195,6 +262,17 @@ function CheckoutContent() {
           weightGrams={totalWeightGrams}
           selectedRate={selectedShipping}
           onSelect={setSelectedShipping}
+          onRatesUpdated={(nextRates) => {
+            setSelectedShipping((current) => {
+              if (!current) return null;
+              const matched = nextRates.find(
+                (r) =>
+                  r.courier_code === current.courier_code &&
+                  r.service_code === current.service_code
+              );
+              return matched ?? null;
+            });
+          }}
         />
 
         {/* 4. Voucher */}
@@ -237,7 +315,9 @@ function CheckoutContent() {
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-placeholder">Ongkos Kirim</span>
+                <span className="text-placeholder">
+                  Ongkos Kirim ({totalPanels} panel / {billedWeightKg} kg)
+                </span>
                 <span className="text-primary">
                   {formatRupiah(shippingCost)}
                 </span>
@@ -258,11 +338,11 @@ function CheckoutContent() {
           <button
             type="button"
             disabled={!canPay}
-            onClick={handlePayNow}
+            onClick={() => void handlePayNow()}
             className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <ShieldCheck className="h-5 w-5" strokeWidth={1.5} />
-            <span>Bayar Sekarang</span>
+            <span>{isSubmitting ? "Memproses Pesanan..." : "Bayar Sekarang"}</span>
           </button>
         </div>
       </div>
