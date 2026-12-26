@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useCallback, useEffect, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ChevronDown,
@@ -35,7 +35,7 @@ interface OrderDetail extends Order {
   order_items: OrderItemWithProduct[];
 }
 
-export default function DetailPesananPage({
+function DetailPesananContent({
   params,
 }: {
   params: Promise<{ id: string }>;
@@ -485,5 +485,31 @@ export default function DetailPesananPage({
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function DetailPesananFallback() {
+  return (
+    <div className="mx-auto min-h-screen max-w-md bg-card pb-24 text-foreground">
+      <Header variant="subpage" title="Detail Pesanan" backHref="/pesanan" />
+      <div className="flex flex-col gap-4 p-4">
+        <div className="h-16 w-full animate-pulse bg-muted" />
+        <div className="h-24 w-full animate-pulse bg-muted" />
+        <div className="h-24 w-full animate-pulse bg-muted" />
+        <div className="h-28 w-full animate-pulse bg-muted" />
+      </div>
+    </div>
+  );
+}
+
+export default function DetailPesananPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  return (
+    <Suspense fallback={<DetailPesananFallback />}>
+      <DetailPesananContent params={params} />
+    </Suspense>
   );
 }

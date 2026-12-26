@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useCallback, useEffect, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -26,7 +26,7 @@ function getExpiresAtIso(order: Order): string {
   return new Date(created + 24 * 60 * 60 * 1000).toISOString();
 }
 
-export default function BayarPesananPage({
+function BayarPesananContent({
   params,
 }: {
   params: Promise<{ id: string }>;
@@ -312,5 +312,30 @@ export default function BayarPesananPage({
         </div>
       )}
     </div>
+  );
+}
+
+function BayarPesananFallback() {
+  return (
+    <div className="mx-auto min-h-screen max-w-md bg-card text-foreground">
+      <Header variant="subpage" title="Pembayaran" backHref="/pesanan" />
+      <div className="flex flex-col gap-4 p-4">
+        <div className="h-24 w-full animate-pulse bg-muted" />
+        <div className="h-64 w-full animate-pulse bg-muted" />
+        <div className="h-11 w-full animate-pulse bg-muted" />
+      </div>
+    </div>
+  );
+}
+
+export default function BayarPesananPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  return (
+    <Suspense fallback={<BayarPesananFallback />}>
+      <BayarPesananContent params={params} />
+    </Suspense>
   );
 }
