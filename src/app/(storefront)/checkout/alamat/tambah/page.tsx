@@ -70,15 +70,27 @@ function TambahAlamatForm() {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    if (!editId) return;
-
     let active = true;
-    async function loadExisting() {
+    async function checkAuthAndLoad() {
       const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!active) return;
+
+      if (!user) {
+        router.replace("/login?next=/checkout/alamat/tambah");
+        return;
+      }
+
+      if (!editId) return;
+
       const { data, error } = await supabase
         .from("addresses")
         .select("*")
         .eq("id", editId)
+        .eq("user_id", user.id)
         .maybeSingle();
 
       if (!active || error || !data) return;
@@ -99,11 +111,11 @@ function TambahAlamatForm() {
       }
     }
 
-    void loadExisting();
+    void checkAuthAndLoad();
     return () => {
       active = false;
     };
-  }, [editId]);
+  }, [editId, router]);
 
   const reverseGeocode = useCallback(async (lat: number, lng: number) => {
     setIsReverseGeocoding(true);
@@ -213,6 +225,11 @@ function TambahAlamatForm() {
         data: { user },
       } = await supabase.auth.getUser();
 
+      if (!user) {
+        router.replace("/login?next=/checkout/alamat/tambah");
+        return;
+      }
+
       if (editId) {
         const { error } = await supabase
           .from("addresses")
@@ -229,7 +246,8 @@ function TambahAlamatForm() {
             latitude: coords?.lat ?? null,
             longitude: coords?.lng ?? null,
           })
-          .eq("id", editId);
+          .eq("id", editId)
+          .eq("user_id", user.id);
 
         if (error) {
           toast.error(`Gagal memperbarui alamat: ${error.message}`);
@@ -242,19 +260,15 @@ function TambahAlamatForm() {
       }
 
       // Cek apakah ini alamat pertama user
-      let countQuery = supabase
+      const { count } = await supabase
         .from("addresses")
-        .select("id", { count: "exact", head: true });
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id);
 
-      if (user) {
-        countQuery = countQuery.eq("user_id", user.id);
-      }
-
-      const { count } = await countQuery;
       const isFirstAddress = (count ?? 0) === 0;
 
       const { error } = await supabase.from("addresses").insert({
-        user_id: user?.id ?? null,
+        user_id: user.id,
         recipient_name: recipientName.trim(),
         phone: phone.trim(),
         province: province.trim(),
