@@ -31,7 +31,7 @@ export function Header({
       onSearchClick();
       return;
     }
-    router.push("/katalog");
+    router.push("/");
   };
 
   return (

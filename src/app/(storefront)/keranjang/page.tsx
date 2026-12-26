@@ -30,14 +30,8 @@ export default function KeranjangPage() {
           </div>
           <div className="flex w-full max-w-xs flex-col gap-2">
             <Link
-              href="/katalog"
-              className="flex h-11 w-full items-center justify-center bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
-            >
-              Lihat Katalog
-            </Link>
-            <Link
               href="/"
-              className="flex h-11 w-full items-center justify-center border border-border bg-card px-5 text-base font-normal text-foreground transition-colors hover:bg-secondary"
+              className="flex h-11 w-full items-center justify-center bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
             >
               Kembali ke Beranda
             </Link>

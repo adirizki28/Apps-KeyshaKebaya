@@ -237,7 +237,7 @@ function CheckoutContent() {
                 Keranjang Anda masih kosong.
               </p>
               <Link
-                href="/katalog"
+                href="/"
                 className="flex h-10 items-center justify-center bg-primary px-5 text-base font-normal text-primary-foreground"
               >
                 Pilih Produk
