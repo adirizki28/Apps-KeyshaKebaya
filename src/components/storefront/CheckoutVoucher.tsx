@@ -128,15 +128,20 @@ export function CheckoutVoucher({
 
   return (
     <section className="flex w-full flex-col gap-2">
-      <h2 className="text-h3 font-medium text-primary">Voucher</h2>
+      <div className="flex flex-col gap-0.5">
+        <h2 className="text-h3 font-medium text-primary">Voucher</h2>
+        <p className="text-caption text-muted-foreground">
+          Punya kode member atau kode promo? Masukkan di sini.
+        </p>
+      </div>
 
       <div className="flex w-full items-start gap-2">
         <Input
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
-          placeholder="NEWYEAR2027"
+          placeholder="Masukkan Kode"
           disabled={Boolean(appliedVoucher)}
-          className="h-11 flex-1 rounded-none border-border bg-card px-4 text-base text-foreground uppercase placeholder:text-placeholder"
+          className="h-11 flex-1 rounded-none border-border bg-card px-4 text-base text-foreground uppercase placeholder:normal-case placeholder:text-placeholder"
         />
 
         {appliedVoucher ? (

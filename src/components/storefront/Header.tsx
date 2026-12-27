@@ -100,7 +100,7 @@ export function Header({
               >
                 <Heart
                   className={`h-5 w-5 ${
-                    isWishlisted ? "fill-current text-red-500" : ""
+                    isWishlisted ? "fill-primary text-primary" : ""
                   }`}
                   strokeWidth={1.5}
                 />

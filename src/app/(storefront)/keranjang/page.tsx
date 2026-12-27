@@ -11,11 +11,13 @@ export default function KeranjangPage() {
   const { items, subtotal, totalItems, updateQuantity, removeItem } = useCart();
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md bg-background text-foreground">
-      <Header variant="subpage" title="Keranjang" backHref="/" />
+    <div className="mx-auto flex h-[100dvh] max-w-md flex-col overflow-hidden bg-background text-foreground">
+      <div className="shrink-0">
+        <Header variant="subpage" title="Keranjang" backHref="/" />
+      </div>
 
       {items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-5 px-4 py-16 text-center">
+        <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-5 px-4 pb-[calc(4rem+env(safe-area-inset-bottom))] text-center">
           <ShoppingBag
             className="h-10 w-10 text-placeholder"
             strokeWidth={1.25}
@@ -38,27 +40,29 @@ export default function KeranjangPage() {
           </div>
         </div>
       ) : (
-        <div className="flex flex-col px-4 py-4 pb-36">
-          <div className="flex flex-col divide-y divide-divider">
-            {items.map((item) => (
-              <div key={item.id} className="py-4 first:pt-0">
-                <CartItem
-                  id={item.id}
-                  name={item.name}
-                  image={item.image}
-                  price={item.price}
-                  quantity={item.quantity}
-                  stock={item.stock}
-                  onDecrement={() => updateQuantity(item.id, item.quantity - 1)}
-                  onIncrement={() => updateQuantity(item.id, item.quantity + 1)}
-                  onRemove={() => removeItem(item.id)}
-                />
-              </div>
-            ))}
+        <>
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
+            <div className="flex flex-col divide-y divide-divider">
+              {items.map((item) => (
+                <div key={item.id} className="py-4 first:pt-0 last:pb-0">
+                  <CartItem
+                    id={item.id}
+                    name={item.name}
+                    image={item.image}
+                    price={item.price}
+                    quantity={item.quantity}
+                    stock={item.stock}
+                    onDecrement={() => updateQuantity(item.id, item.quantity - 1)}
+                    onIncrement={() => updateQuantity(item.id, item.quantity + 1)}
+                    onRemove={() => removeItem(item.id)}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="fixed right-0 bottom-16 left-0 z-30 border-t border-divider bg-card">
-            <div className="mx-auto flex max-w-md flex-col gap-3 p-4">
+          <div className="shrink-0 border-t border-divider bg-card pb-[calc(4rem+env(safe-area-inset-bottom))]">
+            <div className="flex flex-col gap-3 p-4">
               <div className="flex items-center justify-between text-base">
                 <span className="text-muted-foreground">
                   Subtotal ({totalItems} item)
@@ -75,7 +79,7 @@ export default function KeranjangPage() {
               </Link>
             </div>
           </div>
-        </div>
+        </>
       )}
     </div>
   );

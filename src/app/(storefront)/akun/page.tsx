@@ -240,7 +240,9 @@ export default function AkunPage() {
   ];
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-card pb-24 text-foreground">
+    <div className="mx-auto flex h-[100dvh] max-w-md flex-col overflow-hidden bg-card text-foreground">
+      {/* Scroll Area: Profil + Pesanan + Aktivitas + Bantuan */}
+      <div className="flex-1 min-h-0 overflow-y-auto">
       {/* Header Profil */}
       <div className="bg-background px-4 pt-12 pb-6">
         {isLoading ? (
@@ -292,7 +294,7 @@ export default function AkunPage() {
       </div>
 
       {/* Konten Utama */}
-      <div className="flex flex-1 flex-col gap-6 px-4 py-6">
+      <div className="flex flex-col gap-6 px-4 py-6">
         {/* Pesanan Saya */}
         <section className="flex flex-col gap-4 border-b border-divider pb-6">
           <div className="flex items-center justify-between">
@@ -423,14 +425,17 @@ export default function AkunPage() {
             />
           </button>
         </section>
+      </div>
+      </div>
 
-        {/* Keluar */}
-        <div className="mt-auto pt-10 text-center">
+      {/* Tombol Keluar (Sticky tepat di atas BottomNav) */}
+      <div className="shrink-0 border-t border-divider bg-card pb-[calc(4rem+env(safe-area-inset-bottom))]">
+        <div className="px-4 py-3 text-center">
           <button
             type="button"
             disabled={isSigningOut}
             onClick={() => void handleSignOut()}
-            className="cursor-pointer px-4 py-2 text-base font-normal text-primary transition-opacity hover:opacity-70 disabled:opacity-50"
+            className="w-full cursor-pointer px-4 py-2 text-base font-normal text-primary transition-opacity hover:opacity-70 disabled:opacity-50"
           >
             {isSigningOut ? "Keluar..." : "Keluar"}
           </button>

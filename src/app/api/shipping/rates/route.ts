@@ -73,13 +73,44 @@ function mapBiteshipPricing(pricing: BiteshipPricingItem[]): ShippingRateOption[
     .sort((a, b) => a.price - b.price);
 }
 
+const FRIENDLY_POSTAL_ERROR =
+  "Tarif ongkir belum tersedia. Pastikan kode pos tujuan sudah benar dan sesuai wilayah.";
+const FRIENDLY_SERVER_ERROR =
+  "Sistem pengiriman sedang mengalami gangguan. Silakan coba beberapa saat lagi atau hubungi admin.";
+
+function resolveFriendlyBiteshipError(
+  status: number,
+  message?: string | null
+): string {
+  const lower = (message ?? "").toLowerCase();
+  if (
+    status === 401 ||
+    status === 403 ||
+    status >= 500 ||
+    lower.includes("api key") ||
+    lower.includes("unauthorized") ||
+    lower.includes("forbidden") ||
+    lower.includes("token") ||
+    lower.includes("authentication")
+  ) {
+    return FRIENDLY_SERVER_ERROR;
+  }
+
+  return FRIENDLY_POSTAL_ERROR;
+}
+
 export async function POST(req: NextRequest) {
+  let originPostalCodeForLog = String(DEFAULT_ORIGIN_POSTAL_CODE);
+  let destPostalCodeForLog = "";
+
   try {
     const rawApiKey = process.env.BITESHIP_API_KEY;
     if (!rawApiKey) {
-      console.error("[POST /api/shipping/rates] BITESHIP_API_KEY belum diset.");
+      console.error("[POST /api/shipping/rates] BITESHIP_API_KEY belum diset.", {
+        origin_postal_code: originPostalCodeForLog,
+      });
       return NextResponse.json(
-        { error: "BITESHIP_API_KEY belum dikonfigurasi di server." },
+        { error: FRIENDLY_SERVER_ERROR },
         { status: 500 }
       );
     }
@@ -96,10 +127,14 @@ export async function POST(req: NextRequest) {
     )
       .replace(/\D/g, "")
       .trim();
+    destPostalCodeForLog = destRaw;
 
-    if (!destRaw || destRaw.length < 5) {
+    if (!/^\d{5}$/.test(destRaw)) {
+      console.error("[POST /api/shipping/rates] Kode pos tujuan tidak valid.", {
+        destination_postal_code: body.destination_postal_code ?? body.postal_code,
+      });
       return NextResponse.json(
-        { error: "destination_postal_code tidak valid." },
+        { error: FRIENDLY_POSTAL_ERROR },
         { status: 400 }
       );
     }
@@ -112,6 +147,7 @@ export async function POST(req: NextRequest) {
 
     const originPostalCode =
       Number(originRaw) || DEFAULT_ORIGIN_POSTAL_CODE;
+    originPostalCodeForLog = String(originPostalCode);
     const destinationPostalCode = Number(destRaw);
 
     const normalizedItems: BiteshipRatesRequest["items"] =
@@ -160,24 +196,50 @@ export async function POST(req: NextRequest) {
       cache: "no-store",
     });
 
-    const data = (await biteshipRes.json()) as BiteshipRatesResponse;
-
-    if (!biteshipRes.ok || !data.success || !Array.isArray(data.pricing)) {
-      console.error("[POST /api/shipping/rates] Biteship error:", {
+    const rawText = await biteshipRes.text();
+    let data: BiteshipRatesResponse & { error?: string } = { success: false };
+    try {
+      data = JSON.parse(rawText) as BiteshipRatesResponse & { error?: string };
+    } catch {
+      console.error("[POST /api/shipping/rates] Biteship response bukan JSON:", {
         status: biteshipRes.status,
-        data,
+        body: rawText,
+        origin_postal_code: originPostalCode,
+        destination_postal_code: destinationPostalCode,
       });
       return NextResponse.json(
-        {
-          error:
-            data.message ??
-            "Gagal mendapatkan tarif ongkir dari Biteship API.",
-        },
-        { status: biteshipRes.ok ? 502 : biteshipRes.status }
+        { error: FRIENDLY_SERVER_ERROR },
+        { status: 502 }
+      );
+    }
+
+    if (!biteshipRes.ok || !data.success || !Array.isArray(data.pricing)) {
+      console.error("[POST /api/shipping/rates] Biteship API gagal:", {
+        status: biteshipRes.status,
+        error_message: data.message ?? data.error ?? null,
+        response_body: data,
+        origin_postal_code: originPostalCode,
+        destination_postal_code: destinationPostalCode,
+      });
+      return NextResponse.json(
+        { error: resolveFriendlyBiteshipError(biteshipRes.status, data.message ?? data.error) },
+        { status: biteshipRes.ok ? 400 : biteshipRes.status }
       );
     }
 
     const pricing = mapBiteshipPricing(data.pricing);
+
+    if (pricing.length === 0) {
+      console.error("[POST /api/shipping/rates] Daftar tarif kosong dari Biteship:", {
+        status: biteshipRes.status,
+        origin_postal_code: originPostalCode,
+        destination_postal_code: destinationPostalCode,
+      });
+      return NextResponse.json(
+        { error: FRIENDLY_POSTAL_ERROR },
+        { status: 404 }
+      );
+    }
 
     return NextResponse.json({
       success: true,
@@ -187,9 +249,13 @@ export async function POST(req: NextRequest) {
       source: "biteship",
     });
   } catch (err) {
-    console.error("[POST /api/shipping/rates] Unexpected error:", err);
+    console.error("[POST /api/shipping/rates] Unexpected error:", {
+      error: err instanceof Error ? err.message : String(err),
+      origin_postal_code: originPostalCodeForLog,
+      destination_postal_code: destPostalCodeForLog,
+    });
     return NextResponse.json(
-      { error: "Gagal memproses permintaan ongkir." },
+      { error: FRIENDLY_SERVER_ERROR },
       { status: 500 }
     );
   }

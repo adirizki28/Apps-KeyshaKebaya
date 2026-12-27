@@ -216,7 +216,7 @@ function CheckoutContent() {
   };
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md bg-card pb-[calc(7rem+env(safe-area-inset-bottom))] text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card pb-[calc(4.75rem+env(safe-area-inset-bottom))] text-foreground">
       <Header variant="subpage" title="Checkout" />
 
       <div className="flex flex-col gap-6 px-4 py-4">
@@ -311,7 +311,7 @@ function CheckoutContent() {
         />
 
         {/* 6. Rincian Pesanan */}
-        <section className="flex w-full flex-col gap-2 pb-4">
+        <section className="flex w-full flex-col gap-2">
           <h2 className="text-h3 font-medium text-primary">Rincian Pesanan</h2>
 
           <div className="flex flex-col gap-4">
@@ -348,7 +348,7 @@ function CheckoutContent() {
 
       {/* Sticky Bottom Bar */}
       <div className="fixed right-0 bottom-0 left-0 z-40 border-t border-divider bg-card">
-        <div className="mx-auto max-w-md p-4">
+        <div className="mx-auto max-w-md px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
           <button
             type="button"
             disabled={!canPay}

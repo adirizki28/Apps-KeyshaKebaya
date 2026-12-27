@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Header } from "@/components/storefront/Header";
 import { ProductActionBar } from "@/components/storefront/ProductActionBar";
+import { ProductDetailHeader } from "@/components/storefront/ProductDetailHeader";
 import { ProductGallery } from "@/components/storefront/ProductGallery";
 import { ProductInfo } from "@/components/storefront/ProductInfo";
 import { createClient } from "@/lib/supabase/server";
@@ -11,6 +12,7 @@ import type { Product } from "@/types/database";
 function ProductDetailSkeleton() {
   return (
     <div className="flex w-full flex-col" aria-hidden="true">
+      <Header variant="detail" title="Detail Produk" backHref="/" />
       <div className="aspect-4/5 w-full animate-pulse bg-muted" />
       <div className="flex flex-col gap-5 bg-card px-4 py-6">
         <div className="flex flex-col gap-4">
@@ -62,6 +64,7 @@ async function ProductDetailContent({
 
   return (
     <>
+      <ProductDetailHeader productId={product.id} productSlug={product.slug} />
       <ProductGallery
         images={product.images ?? []}
         productName={product.name}
@@ -79,7 +82,6 @@ export default function ProductDetailPage({
 }) {
   return (
     <div className="mx-auto min-h-dvh max-w-md bg-card pb-24 text-foreground">
-      <Header variant="detail" title="Detail Produk" backHref="/" />
       <Suspense fallback={<ProductDetailSkeleton />}>
         <ProductDetailContent paramsPromise={params} />
       </Suspense>

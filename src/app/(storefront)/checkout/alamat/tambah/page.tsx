@@ -20,6 +20,37 @@ interface WilayahItem {
   name: string;
 }
 
+function normalizeWilayahName(raw: string): string {
+  return raw.toLowerCase().trim().replace(/\s+/g, " ");
+}
+
+function stripWilayahPrefix(raw: string): string {
+  return normalizeWilayahName(raw).replace(
+    /^(kabupaten|kab\.?|kota|kecamatan|kec\.?|kelurahan|kel\.?|desa)\s+/i,
+    ""
+  );
+}
+
+function matchWilayahItem(
+  items: WilayahItem[],
+  targetName: string
+): WilayahItem | undefined {
+  const normalizedTarget = normalizeWilayahName(targetName);
+  if (!normalizedTarget || items.length === 0) return undefined;
+
+  // 1. Exact match (case-insensitive & trimmed)
+  const exact = items.find(
+    (item) => normalizeWilayahName(item.name) === normalizedTarget
+  );
+  if (exact) return exact;
+
+  // 2. Flexible match ignoring prefixes like "KABUPATEN ", "KOTA ", "KEC. ", "DESA "
+  const strippedTarget = stripWilayahPrefix(targetName);
+  return items.find(
+    (item) => stripWilayahPrefix(item.name) === strippedTarget
+  );
+}
+
 function toTitleCase(input: string): string {
   return input
     .toLowerCase()
@@ -202,7 +233,7 @@ function SelectWrapper({
 function TambahAlamatForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const editId = searchParams.get("id");
+  const editId = searchParams.get("id") ?? searchParams.get("edit");
   const nextParam = searchParams.get("next") ?? "/checkout";
   const safeNext = nextParam.startsWith("/") ? nextParam : "/checkout";
 
@@ -234,7 +265,9 @@ function TambahAlamatForm() {
   const [label, setLabel] = useState<AddressLabel>("Rumah");
   const [isSaving, setIsSaving] = useState(false);
 
-  // 1. Auth check + muat data alamat jika mode edit
+  const isInitializingRef = useRef(Boolean(editId));
+
+  // 1. Auth check + muat data alamat & pre-fill wilayah berjenjang saat mode edit
   useEffect(() => {
     let active = true;
 
@@ -251,37 +284,114 @@ function TambahAlamatForm() {
         return;
       }
 
-      if (!editId) return;
+      if (!editId) {
+        isInitializingRef.current = false;
+        return;
+      }
 
-      const { data, error } = await supabase
-        .from("addresses")
-        .select("*")
-        .eq("id", editId)
-        .eq("user_id", user.id)
-        .maybeSingle();
+      isInitializingRef.current = true;
+      try {
+        const { data, error } = await supabase
+          .from("addresses")
+          .select("*")
+          .eq("id", editId)
+          .eq("user_id", user.id)
+          .maybeSingle();
 
-      if (!active || error || !data) return;
+        if (!active || error || !data) return;
 
-      const addr = data as Address;
-      setRecipientName(addr.recipient_name ?? "");
-      setPhone(addr.phone ?? "");
-      setProvinceName(addr.province ?? "");
-      setCityName(addr.city ?? "");
-      setDistrictName(addr.district ?? "");
-      setVillageName(addr.village ?? "");
-      setPostalCode(addr.postal_code ?? "");
-      setFullAddress(addr.full_address ?? "");
-      setLabel(addr.label ?? "Rumah");
+        const addr = data as Address;
+        setRecipientName(addr.recipient_name ?? "");
+        setPhone(addr.phone ?? "");
+        setProvinceName(addr.province ?? "");
+        setCityName(addr.city ?? "");
+        setDistrictName(addr.district ?? "");
+        setVillageName(addr.village ?? "");
+        setPostalCode(addr.postal_code ?? "");
+        setFullAddress(addr.full_address ?? "");
+        setLabel(addr.label ?? "Rumah");
+
+        // Fetch berurutan: Provinsi -> Kota/Kab -> Kecamatan -> Desa/Kel
+        setLoadingProvinces(true);
+        const provRes = await fetch(`${WILAYAH_API_BASE}/provinces.json`);
+        if (!provRes.ok) return;
+        const provList = (await provRes.json()) as WilayahItem[];
+        if (!active) return;
+        setProvinces(provList);
+        setLoadingProvinces(false);
+
+        const matchedProv = matchWilayahItem(provList, addr.province ?? "");
+        if (!matchedProv) return;
+        setProvinceId(matchedProv.id);
+        setProvinceName(toTitleCase(matchedProv.name));
+
+        setLoadingRegencies(true);
+        const regRes = await fetch(
+          `${WILAYAH_API_BASE}/regencies/${matchedProv.id}.json`
+        );
+        if (!regRes.ok) return;
+        const regList = (await regRes.json()) as WilayahItem[];
+        if (!active) return;
+        setRegencies(regList);
+        setLoadingRegencies(false);
+
+        const matchedReg = matchWilayahItem(regList, addr.city ?? "");
+        if (!matchedReg) return;
+        setRegencyId(matchedReg.id);
+        setCityName(toTitleCase(matchedReg.name));
+
+        setLoadingDistricts(true);
+        const distRes = await fetch(
+          `${WILAYAH_API_BASE}/districts/${matchedReg.id}.json`
+        );
+        if (!distRes.ok) return;
+        const distList = (await distRes.json()) as WilayahItem[];
+        if (!active) return;
+        setDistricts(distList);
+        setLoadingDistricts(false);
+
+        const matchedDist = matchWilayahItem(distList, addr.district ?? "");
+        if (!matchedDist) return;
+        setDistrictId(matchedDist.id);
+        setDistrictName(toTitleCase(matchedDist.name));
+
+        setLoadingVillages(true);
+        const vilRes = await fetch(
+          `${WILAYAH_API_BASE}/villages/${matchedDist.id}.json`
+        );
+        if (!vilRes.ok) return;
+        const vilList = (await vilRes.json()) as WilayahItem[];
+        if (!active) return;
+        setVillages(vilList);
+        setLoadingVillages(false);
+
+        const matchedVil = matchWilayahItem(vilList, addr.village ?? "");
+        if (matchedVil) {
+          setVillageId(matchedVil.id);
+          setVillageName(toTitleCase(matchedVil.name));
+        }
+      } catch {
+        if (active) toast.error("Gagal memuat data wilayah alamat.");
+      } finally {
+        if (active) {
+          setLoadingProvinces(false);
+          setLoadingRegencies(false);
+          setLoadingDistricts(false);
+          setLoadingVillages(false);
+          isInitializingRef.current = false;
+        }
+      }
     }
 
     void checkAuthAndLoad();
     return () => {
       active = false;
     };
-  }, [editId, router]);
+  }, [editId, router, safeNext]);
 
-  // 2. Fetch Provinsi saat komponen dimuat
+  // 2. Fetch Provinsi saat mode tambah
   useEffect(() => {
+    if (editId) return;
     let active = true;
 
     async function fetchProvinces() {
@@ -302,19 +412,11 @@ function TambahAlamatForm() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [editId]);
 
-  // Pre-select provinsi saat edit
+  // 3. Fetch Kota/Kabupaten saat Provinsi diubah manual oleh user
   useEffect(() => {
-    if (!editId || provinceId || !provinceName || provinces.length === 0) return;
-    const match = provinces.find(
-      (p) => p.name.toLowerCase() === provinceName.toLowerCase()
-    );
-    if (match) setProvinceId(match.id);
-  }, [editId, provinceId, provinceName, provinces]);
-
-  // 3. Fetch Kota/Kabupaten saat Provinsi dipilih
-  useEffect(() => {
+    if (isInitializingRef.current) return;
     if (!provinceId) {
       setRegencies([]);
       return;
@@ -343,17 +445,9 @@ function TambahAlamatForm() {
     };
   }, [provinceId]);
 
-  // Pre-select kota saat edit
+  // 4. Fetch Kecamatan saat Kota diubah manual oleh user
   useEffect(() => {
-    if (!editId || regencyId || !cityName || regencies.length === 0) return;
-    const match = regencies.find(
-      (r) => r.name.toLowerCase() === cityName.toLowerCase()
-    );
-    if (match) setRegencyId(match.id);
-  }, [editId, regencyId, cityName, regencies]);
-
-  // 4. Fetch Kecamatan saat Kota dipilih
-  useEffect(() => {
+    if (isInitializingRef.current) return;
     if (!regencyId) {
       setDistricts([]);
       return;
@@ -382,17 +476,9 @@ function TambahAlamatForm() {
     };
   }, [regencyId]);
 
-  // Pre-select kecamatan saat edit
+  // 5. Fetch Desa/Kelurahan saat Kecamatan diubah manual oleh user
   useEffect(() => {
-    if (!editId || districtId || !districtName || districts.length === 0) return;
-    const match = districts.find(
-      (d) => d.name.toLowerCase() === districtName.toLowerCase()
-    );
-    if (match) setDistrictId(match.id);
-  }, [editId, districtId, districtName, districts]);
-
-  // 5. Fetch Desa/Kelurahan saat Kecamatan dipilih
-  useEffect(() => {
+    if (isInitializingRef.current) return;
     if (!districtId) {
       setVillages([]);
       return;
@@ -420,15 +506,6 @@ function TambahAlamatForm() {
       active = false;
     };
   }, [districtId]);
-
-  // Pre-select desa saat edit
-  useEffect(() => {
-    if (!editId || villageId || !villageName || villages.length === 0) return;
-    const match = villages.find(
-      (v) => v.name.toLowerCase() === villageName.toLowerCase()
-    );
-    if (match) setVillageId(match.id);
-  }, [editId, villageId, villageName, villages]);
 
   const handleProvinceChange = (nextId: string) => {
     setProvinceId(nextId);
@@ -493,6 +570,12 @@ function TambahAlamatForm() {
       return;
     }
 
+    const cleanPostalCode = postalCode.replace(/\D/g, "").trim();
+    if (!/^\d{5}$/.test(cleanPostalCode)) {
+      toast.error("Kode pos harus terdiri dari tepat 5 digit angka.");
+      return;
+    }
+
     setIsSaving(true);
 
     try {
@@ -516,7 +599,7 @@ function TambahAlamatForm() {
             city: cityName.trim(),
             district: districtName.trim() || null,
             village: villageName.trim() || null,
-            postal_code: postalCode.trim(),
+            postal_code: cleanPostalCode,
             full_address: fullAddress.trim(),
             label,
           })
@@ -529,7 +612,11 @@ function TambahAlamatForm() {
         }
 
         toast.success("Alamat berhasil diperbarui");
-        router.replace(safeNext);
+        if (typeof window !== "undefined" && window.history.length > 1) {
+          router.back();
+        } else {
+          router.replace(safeNext);
+        }
         return;
       }
 
@@ -548,7 +635,7 @@ function TambahAlamatForm() {
         city: cityName.trim(),
         district: districtName.trim() || null,
         village: villageName.trim() || null,
-        postal_code: postalCode.trim(),
+        postal_code: cleanPostalCode,
         full_address: fullAddress.trim(),
         label,
         latitude: null,
@@ -574,7 +661,7 @@ function TambahAlamatForm() {
     <div className="mx-auto min-h-dvh max-w-md bg-card text-foreground">
       <Header
         variant="subpage"
-        title={editId ? "Ubah Alamat" : "Tambah Alamat"}
+        title={editId ? "Edit Alamat" : "Tambah Alamat"}
       />
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-6 px-4 py-6">
@@ -726,10 +813,11 @@ function TambahAlamatForm() {
                 inputMode="numeric"
                 value={postalCode}
                 onChange={(e) =>
-                  setPostalCode(e.target.value.replace(/\D/g, ""))
+                  setPostalCode(e.target.value.replace(/\D/g, "").slice(0, 5))
                 }
-                placeholder="Masukkan Kode Pos"
+                placeholder="Masukkan 5 Digit Kode Pos"
                 maxLength={5}
+                pattern="\d{5}"
                 required
                 className="h-11 rounded-none border-border bg-card px-4 text-base text-foreground placeholder:text-placeholder"
               />

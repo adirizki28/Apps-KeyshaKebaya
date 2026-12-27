@@ -66,7 +66,10 @@ export function CheckoutShipping({
         if (!active) return;
 
         if (!res.ok || !data.pricing) {
-          setError(data.error ?? "Gagal memuat ongkos kirim.");
+          setError(
+            data.error ??
+              "Tarif ongkir belum tersedia. Pastikan kode pos tujuan sudah benar dan sesuai wilayah."
+          );
           setRates([]);
           return;
         }

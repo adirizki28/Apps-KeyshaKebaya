@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { MapPin } from "lucide-react";
+import { MapPin, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/storefront/Header";
 import { Badge } from "@/components/ui/badge";
@@ -101,16 +101,20 @@ function PilihAlamatContent() {
       }
 
       if (error) {
-        router.push(`/checkout?addressId=${selected.id}`);
+        router.replace(`/checkout?addressId=${selected.id}`);
         return;
       }
 
-      router.push("/checkout");
+      if (typeof window !== "undefined" && window.history.length > 1) {
+        router.back();
+      } else {
+        router.replace("/checkout");
+      }
     } catch {
       if (isManageMode) {
         toast.error("Terjadi kesalahan saat mengubah alamat utama.");
       } else {
-        router.push(`/checkout?addressId=${selected.id}`);
+        router.replace(`/checkout?addressId=${selected.id}`);
       }
     } finally {
       setSelectingId(null);
@@ -122,7 +126,7 @@ function PilihAlamatContent() {
       <Header
         variant="subpage"
         title={isManageMode ? "Alamat Tersimpan" : "Pilih Alamat Pengiriman"}
-        backHref={isManageMode ? "/akun" : "/checkout"}
+        backHref={isManageMode ? "/akun" : undefined}
       />
 
       <div className="flex flex-col gap-2 px-4 py-4">
@@ -148,30 +152,60 @@ function PilihAlamatContent() {
         ) : (
           addresses.map((address) => {
             const isSelected = address.is_default;
+            const editNext = isManageMode
+              ? "/checkout/alamat?mode=manage"
+              : "/checkout";
             return (
-              <button
+              <div
                 key={address.id}
-                type="button"
-                disabled={selectingId !== null}
-                onClick={() => void handleSelectAddress(address)}
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  if (selectingId === null) void handleSelectAddress(address);
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    (e.key === "Enter" || e.key === " ") &&
+                    selectingId === null
+                  ) {
+                    e.preventDefault();
+                    void handleSelectAddress(address);
+                  }
+                }}
                 className={cn(
-                  "relative flex w-full cursor-pointer flex-col items-start gap-1 border p-2 text-left transition-colors disabled:opacity-70",
+                  "relative flex w-full cursor-pointer flex-col items-start gap-1 border p-2 text-left transition-colors",
+                  selectingId !== null && "opacity-70",
                   isSelected
                     ? "border-primary bg-card"
                     : "border-divider bg-card hover:border-accent"
                 )}
               >
                 {isSelected ? (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-0 right-0 h-0 w-0 border-t-[20px] border-l-[20px] border-t-primary border-l-transparent"
-                    />
-                    <Badge className="h-auto rounded-none border-0 bg-primary px-2 py-1 text-label font-semibold text-primary-foreground">
-                      Utama
-                    </Badge>
-                  </>
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 right-0 h-0 w-0 border-t-[20px] border-l-[20px] border-t-primary border-l-transparent"
+                  />
                 ) : null}
+
+                <div className="flex w-full items-center justify-between gap-2 pr-4">
+                  <div className="flex items-center gap-1.5">
+                    {isSelected ? (
+                      <Badge className="h-auto rounded-none border-0 bg-primary px-2 py-1 text-label font-semibold text-primary-foreground">
+                        Utama
+                      </Badge>
+                    ) : null}
+                  </div>
+
+                  <Link
+                    href={`/checkout/alamat/tambah?id=${address.id}&next=${encodeURIComponent(editNext)}`}
+                    replace={!isManageMode}
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex shrink-0 items-center gap-1 border border-border bg-background px-2 py-0.5 text-caption font-medium text-primary transition-colors hover:border-primary"
+                  >
+                    <Pencil className="h-3 w-3" strokeWidth={1.75} />
+                    <span>Edit</span>
+                  </Link>
+                </div>
 
                 <div className="flex flex-wrap items-center gap-1 pr-5 text-base font-normal text-primary">
                   <span>{address.recipient_name}</span>
@@ -184,7 +218,7 @@ function PilihAlamatContent() {
                 <p className="text-base font-normal leading-normal text-muted-foreground">
                   {formatFullAddress(address)}
                 </p>
-              </button>
+              </div>
             );
           })
         )}
