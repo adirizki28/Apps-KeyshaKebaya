@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getResolvedStoreSettings } from "@/lib/store-settings-server";
 import type {
   BiteshipPricingItem,
   BiteshipRatesRequest,
@@ -103,11 +104,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const originRaw = String(
-      process.env.ORIGIN_POSTAL_CODE ??
-        process.env.BITESHIP_ORIGIN_POSTAL_CODE ??
-        DEFAULT_ORIGIN_POSTAL_CODE
-    ).replace(/\D/g, "");
+    const storeSettings = await getResolvedStoreSettings();
+    const originRaw = String(storeSettings.origin_postal_code).replace(
+      /\D/g,
+      ""
+    );
 
     const originPostalCode =
       Number(originRaw) || DEFAULT_ORIGIN_POSTAL_CODE;

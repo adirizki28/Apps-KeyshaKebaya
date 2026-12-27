@@ -48,6 +48,14 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function getEmailLogoUrl(): string {
+  const appUrl = getAppUrl();
+  if (appUrl.startsWith("https://")) {
+    return `${appUrl}/logo.png`;
+  }
+  return "https://keyshakebaya.shop/logo.png";
+}
+
 function renderEmailLayout({
   title,
   preheader,
@@ -57,6 +65,8 @@ function renderEmailLayout({
   preheader: string;
   contentHtml: string;
 }): string {
+  const logoUrl = getEmailLogoUrl();
+
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -73,9 +83,7 @@ function renderEmailLayout({
           <!-- Header -->
           <tr>
             <td style="padding:24px 24px 16px;border-bottom:1px solid #EAE5DF;">
-              <p style="margin:0;font-family:Georgia,serif;font-size:22px;font-weight:400;letter-spacing:0.2px;color:#262220;">
-                Keysha Kebaya
-              </p>
+              <img src="${logoUrl}" alt="Keysha Kebaya" width="140" style="display:block;height:36px;width:auto;max-width:160px;object-fit:contain;border:0;outline:none;text-decoration:none;" />
             </td>
           </tr>
           <!-- Content -->

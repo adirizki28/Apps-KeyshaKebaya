@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/auth/admin";
 import { sendOrderShippedEmail } from "@/lib/email";
+import { getResolvedStoreSettings } from "@/lib/store-settings-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 function normalizeApiKey(raw: string): string {
@@ -82,20 +83,16 @@ export async function POST(
       );
     }
 
-    const originName = process.env.STORE_ORIGIN_NAME || "Keysha Kebaya";
-    const originPhone = process.env.STORE_ORIGIN_PHONE || "081234567890";
+    const storeSettings = await getResolvedStoreSettings();
+    const originName = storeSettings.origin_contact_name;
+    const originPhone =
+      storeSettings.origin_contact_phone || "081234567890";
     const originAddress =
-      process.env.STORE_ORIGIN_ADDRESS || "Sukabumi, Jawa Barat";
+      storeSettings.origin_address || "Sukabumi, Jawa Barat";
     const originPostalCode =
-      Number(
-        (
-          process.env.STORE_ORIGIN_POSTAL_CODE ||
-          process.env.ORIGIN_POSTAL_CODE ||
-          "43187"
-        ).replace(/\D/g, "")
-      ) || 43187;
-    const originNote =
-      process.env.STORE_ORIGIN_NOTE || "Paket kain kebaya, mohon hati-hati.";
+      Number(String(storeSettings.origin_postal_code).replace(/\D/g, "")) ||
+      43187;
+    const originNote = storeSettings.origin_note;
 
     const courierCompany = normalizeCourierCode(
       order.shipping_courier || "jnt"
@@ -115,8 +112,8 @@ export async function POST(
       shipper_contact_name: originName,
       shipper_contact_phone: originPhone,
       shipper_contact_email:
-        process.env.STORE_ORIGIN_EMAIL || "admin@keyshakebaya.shop",
-      shipper_organization: "Keysha Kebaya",
+        storeSettings.store_email || "admin@keyshakebaya.shop",
+      shipper_organization: storeSettings.store_name || "Keysha Kebaya",
       origin_contact_name: originName,
       origin_contact_phone: originPhone,
       origin_address: originAddress,

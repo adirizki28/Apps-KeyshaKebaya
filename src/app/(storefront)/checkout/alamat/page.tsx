@@ -118,7 +118,7 @@ function PilihAlamatContent() {
   };
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-card pb-24 text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card pb-[calc(6rem+env(safe-area-inset-bottom))] text-foreground">
       <Header
         variant="subpage"
         title={isManageMode ? "Alamat Tersimpan" : "Pilih Alamat Pengiriman"}
@@ -208,7 +208,7 @@ export default function PilihAlamatPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto min-h-screen max-w-md bg-card text-foreground">
+        <div className="mx-auto min-h-dvh max-w-md bg-card text-foreground">
           <Header variant="subpage" title="Alamat Tersimpan" backHref="/akun" />
           <div className="flex flex-col gap-2 p-4">
             <div className="h-24 w-full animate-pulse border border-divider bg-muted" />

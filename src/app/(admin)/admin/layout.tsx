@@ -4,7 +4,7 @@ import { requireAdmin } from "@/lib/auth/admin";
 
 function AdminLayoutSkeleton() {
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-card">
+    <div className="mx-auto min-h-dvh max-w-md bg-card">
       <div className="h-14 w-full animate-pulse border-b border-divider bg-muted" />
       <div className="flex flex-col gap-3 p-4">
         <div className="h-20 w-full animate-pulse bg-muted" />

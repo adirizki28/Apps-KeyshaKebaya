@@ -216,7 +216,7 @@ function CheckoutContent() {
   };
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-card pb-24 text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card pb-[calc(7rem+env(safe-area-inset-bottom))] text-foreground">
       <Header variant="subpage" title="Checkout" />
 
       <div className="flex flex-col gap-6 px-4 py-4">
@@ -368,7 +368,7 @@ export default function CheckoutPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto min-h-screen max-w-md bg-card text-foreground">
+        <div className="mx-auto min-h-dvh max-w-md bg-card text-foreground">
           <Header variant="subpage" title="Checkout" />
           <div className="flex flex-col gap-4 p-4">
             <div className="h-20 w-full animate-pulse bg-muted" />

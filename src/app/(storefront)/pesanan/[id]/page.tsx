@@ -231,7 +231,7 @@ function DetailPesananContent({
     : "";
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-card pb-24 text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card pb-[calc(7.5rem+env(safe-area-inset-bottom))] text-foreground">
       <Header variant="subpage" title="Detail Pesanan" backHref="/pesanan" />
 
       {isLoading ? (
@@ -673,7 +673,7 @@ function DetailPesananContent({
 
 function DetailPesananFallback() {
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-card pb-24 text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card pb-[calc(7.5rem+env(safe-area-inset-bottom))] text-foreground">
       <Header variant="subpage" title="Detail Pesanan" backHref="/pesanan" />
       <div className="flex flex-col gap-4 p-4">
         <div className="h-16 w-full animate-pulse bg-muted" />

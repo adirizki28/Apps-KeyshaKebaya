@@ -30,7 +30,7 @@ export function AdminShell({
     <AdminSidebarContext.Provider
       value={{ openSidebar: () => setSidebarOpen(true) }}
     >
-      <div className="relative mx-auto min-h-screen w-full max-w-md overflow-x-clip bg-card text-foreground">
+      <div className="relative mx-auto min-h-dvh w-full max-w-md overflow-x-clip bg-card text-foreground">
         <AdminSidebar
           open={sidebarOpen}
           onClose={() => setSidebarOpen(false)}

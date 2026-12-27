@@ -571,7 +571,7 @@ function TambahAlamatForm() {
   };
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-card text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card text-foreground">
       <Header
         variant="subpage"
         title={editId ? "Ubah Alamat" : "Tambah Alamat"}
@@ -797,7 +797,7 @@ export default function TambahAlamatPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto min-h-screen max-w-md bg-card text-foreground">
+        <div className="mx-auto min-h-dvh max-w-md bg-card text-foreground">
           <Header variant="subpage" title="Tambah Alamat" />
           <div className="p-4">
             <div className="h-11 w-full animate-pulse bg-muted" />

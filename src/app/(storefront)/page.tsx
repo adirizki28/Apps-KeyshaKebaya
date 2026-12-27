@@ -149,7 +149,7 @@ export default function HomePage({
   searchParams: Promise<{ kategori?: string | string[] }>;
 }) {
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-background text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-background text-foreground">
       <Header variant="home" />
 
       <div className="flex flex-col pt-2">

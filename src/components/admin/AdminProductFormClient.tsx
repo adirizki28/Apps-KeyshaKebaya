@@ -879,7 +879,7 @@ export function AdminProductFormClient({
 
         {/* Sticky Bottom Action Bar */}
         <div className="fixed right-0 bottom-0 left-0 z-30 flex justify-center">
-          <div className="flex w-full max-w-md items-center justify-between gap-4 border-t border-divider bg-card px-4 py-3">
+          <div className="flex w-full max-w-md items-center justify-between gap-4 border-t border-divider bg-card px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             <button
               type="button"
               role="switch"

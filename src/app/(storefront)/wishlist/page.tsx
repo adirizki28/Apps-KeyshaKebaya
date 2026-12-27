@@ -2,7 +2,7 @@ import { Header } from "@/components/storefront/Header";
 
 export default function WishlistPage() {
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="min-h-dvh bg-background text-foreground">
       <Header variant="subpage" title="Wishlist" />
       <div className="mx-auto max-w-md px-4 py-12 text-center">
         <p className="text-base text-muted-foreground">

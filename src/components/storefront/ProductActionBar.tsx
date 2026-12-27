@@ -31,7 +31,7 @@ export function ProductActionBar({ product }: ProductActionBarProps) {
 
   return (
     <div className="fixed right-0 bottom-0 left-0 z-50 border-t border-divider bg-card">
-      <div className="mx-auto max-w-md p-4">
+      <div className="mx-auto max-w-md p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
         {isInCart ? (
           <div className="flex h-11 w-full items-center justify-between bg-primary p-2 text-primary-foreground">
             <div className="flex items-center gap-1">

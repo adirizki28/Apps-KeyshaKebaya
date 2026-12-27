@@ -240,7 +240,7 @@ export default function AkunPage() {
   ];
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col bg-card pb-24 text-foreground">
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-card pb-24 text-foreground">
       {/* Header Profil */}
       <div className="bg-background px-4 pt-12 pb-6">
         {isLoading ? (

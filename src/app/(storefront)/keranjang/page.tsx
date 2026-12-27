@@ -11,7 +11,7 @@ export default function KeranjangPage() {
   const { items, subtotal, totalItems, updateQuantity, removeItem } = useCart();
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-background text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-background text-foreground">
       <Header variant="subpage" title="Keranjang" backHref="/" />
 
       {items.length === 0 ? (

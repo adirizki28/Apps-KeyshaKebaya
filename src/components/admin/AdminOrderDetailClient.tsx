@@ -113,7 +113,7 @@ export function AdminOrderDetailClient({
         showBack
         backHref="/admin/pesanan"
       />
-      <div className="flex flex-col gap-5 px-4 py-4 pb-32">
+      <div className="flex flex-col gap-5 px-4 py-4 pb-[calc(11.5rem+env(safe-area-inset-bottom))]">
       {/* Summary Header Card */}
       <section className="flex flex-col gap-2 bg-background p-4">
         <div className="flex items-center justify-between gap-2">
@@ -310,7 +310,7 @@ export function AdminOrderDetailClient({
       {/* Sticky Footer Action (Ketat berdasarkan status pembayaran & resi) */}
       {!isCancelled ? (
         <div className="fixed right-0 bottom-0 left-0 z-30 flex justify-center">
-          <div className="w-full max-w-md border-t border-divider bg-card p-4">
+          <div className="w-full max-w-md border-t border-divider bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
             {hasTracking ? (
               <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between border border-divider bg-background px-3 py-2 text-base">

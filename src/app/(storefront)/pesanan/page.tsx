@@ -137,7 +137,7 @@ function PesananListContent() {
   );
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-card text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card text-foreground">
       <Header variant="subpage" title="Pesanan Saya" backHref="/akun" />
 
       {/* Filter Tabs */}
@@ -347,7 +347,7 @@ export default function PesananPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto min-h-screen max-w-md bg-card text-foreground">
+        <div className="mx-auto min-h-dvh max-w-md bg-card text-foreground">
           <Header variant="subpage" title="Pesanan Saya" backHref="/akun" />
           <div className="p-4">
             <div className="h-24 w-full animate-pulse bg-muted" />

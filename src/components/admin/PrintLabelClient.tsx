@@ -60,9 +60,11 @@ export function PrintLabelClient(props: PrintLabelProps) {
         {/* Header Brand + Kurir */}
         <div className="flex items-start justify-between border-b-2 border-black pb-2">
           <div>
-            <p className="font-serif text-lg leading-tight font-bold">
-              Keysha Kebaya
-            </p>
+            <img
+              src="/logo.svg"
+              alt="Keysha Kebaya"
+              className="mb-1 h-7 w-auto object-contain"
+            />
             <p className="text-[10px]">No. Pesanan: {props.orderNumber}</p>
           </div>
           <div className="text-right">

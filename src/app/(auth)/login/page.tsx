@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
@@ -156,15 +157,20 @@ function LoginForm() {
   };
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col justify-between bg-background px-4 py-10 text-foreground">
-      <div className="flex flex-1 flex-col justify-center gap-10">
+    <div className="flex min-h-dvh w-full flex-col items-center justify-between bg-background text-foreground">
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-between px-5 py-10">
+        <div className="flex flex-1 flex-col justify-center gap-10">
         {/* Brand Header */}
-        <div className="flex flex-col items-center gap-1 text-center">
-          <Link
-            href="/"
-            className="font-serif text-display font-normal tracking-tight text-foreground"
-          >
-            Keysha Kebaya
+        <div className="flex flex-col items-center gap-2 text-center">
+          <Link href="/" className="inline-flex items-center justify-center">
+            <Image
+              src="/logo.svg"
+              alt="Keysha Kebaya"
+              width={144}
+              height={38}
+              className="h-8 w-auto object-contain"
+              priority
+            />
           </Link>
           <h1 className="font-serif text-[31px] leading-tight font-normal text-foreground">
             Selamat Datang
@@ -291,9 +297,10 @@ function LoginForm() {
         </div>
       </div>
 
-      <footer className="pt-10 text-center text-base text-placeholder">
-        Keysha Kebaya 2026. All right reserved.
-      </footer>
+        <footer className="pt-10 text-center text-base text-placeholder">
+          Keysha Kebaya 2026. All right reserved.
+        </footer>
+      </div>
     </div>
   );
 }
@@ -302,7 +309,7 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto flex min-h-screen max-w-md items-center justify-center bg-background text-base text-muted-foreground">
+        <div className="flex min-h-dvh w-full items-center justify-center bg-background text-base text-muted-foreground">
           Memuat...
         </div>
       }

@@ -5,7 +5,7 @@ import { CartProvider } from "@/components/storefront/CartProvider";
 export default function Layout({ children }: { children: ReactNode }) {
   return (
     <CartProvider>
-      <main className="pb-20">{children}</main>
+      <main className="pb-[calc(5rem+env(safe-area-inset-bottom))]">{children}</main>
       <Suspense fallback={null}>
         <BottomNav />
       </Suspense>

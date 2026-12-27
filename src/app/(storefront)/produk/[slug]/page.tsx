@@ -78,7 +78,7 @@ export default function ProductDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-card pb-24 text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card pb-24 text-foreground">
       <Header variant="detail" title="Detail Produk" backHref="/" />
       <Suspense fallback={<ProductDetailSkeleton />}>
         <ProductDetailContent paramsPromise={params} />

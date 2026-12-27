@@ -265,7 +265,7 @@ function BayarPesananContent({
       : null;
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-card pb-24 text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card pb-[calc(7.5rem+env(safe-area-inset-bottom))] text-foreground">
       <Header variant="subpage" title="Pembayaran" />
 
       {isLoading ? (
@@ -593,7 +593,7 @@ function BayarPesananContent({
 
 function BayarPesananFallback() {
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-card text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card text-foreground">
       <Header variant="subpage" title="Pembayaran" backHref="/pesanan" />
       <div className="flex flex-col gap-4 p-4">
         <div className="h-11 w-full animate-pulse bg-muted" />
