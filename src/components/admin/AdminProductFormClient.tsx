@@ -28,6 +28,60 @@ import type { Product } from "@/types/database";
 const DEFAULT_CATEGORIES = ["Semi Francis", "Tile", "Chantilly"];
 const SIZE_OPTIONS = ["1 Panel (1,5×2,5m)", "2 Panel (3×2,5m)"];
 
+type DescriptionTemplateKey = "semi-prancis" | "tile-chantilly" | "polos";
+
+const DESCRIPTION_TEMPLATES: Array<{
+  key: DescriptionTemplateKey;
+  label: string;
+  defaultTitle: string;
+  body: string;
+}> = [
+  {
+    key: "semi-prancis",
+    label: "Template Semi Prancis",
+    defaultTitle: "Kain Brokat Semi Prancis Katun Dove",
+    body: [
+      "Brokat semi Prancis bahan katun dove, tampilan doff elegan tidak mengkilap, motif bunga timbul, lembut, adem dan tidak gatal. Cocok untuk kebaya, wisuda, lamaran, bridesmaid, dress dan tunik.",
+      "",
+      "- Bahan: Katun dove premium",
+      "- Karakter: Lembut, jatuh, adem, tidak kaku",
+      "- 1 potong cukup untuk 1 kebaya / atasan dress",
+      "- Disarankan pakai furing",
+      "",
+      "Warna bisa sedikit beda karena cahaya HP.",
+    ].join("\n"),
+  },
+  {
+    key: "tile-chantilly",
+    label: "Template Tile / Chantilly",
+    defaultTitle: "Kain Tile / Chantilly Premium",
+    body: [
+      "Kain tile/chantilly halus dengan motif elegan, ringan, jatuh, dan nyaman dipakai. Cocok untuk kebaya modern, outer, veil, dress, maupun aksen busana pesta.",
+      "",
+      "- Bahan: Tile / Chantilly lembut",
+      "- Karakter: Ringan, tidak kaku, tidak gatal",
+      "- 1 potong cukup untuk 1 kebaya / atasan dress",
+      "- Disarankan pakai furing",
+      "",
+      "Warna bisa sedikit beda karena cahaya HP.",
+    ].join("\n"),
+  },
+  {
+    key: "polos",
+    label: "Template Polos",
+    defaultTitle: "Kain Polos Premium",
+    body: [
+      "Kain polos berkualitas dengan tekstur halus, jatuh elegan, dan adem dipakai seharian. Cocok untuk bawahan kebaya, furing, dress, gamis, maupun kombinasi brukat.",
+      "",
+      "- Bahan: [Isi jenis bahan]",
+      "- Karakter: Lembut, jatuh, nyaman di kulit",
+      "- 1 potong cukup untuk 1 setelan / furing kebaya",
+      "",
+      "Warna bisa sedikit beda karena cahaya HP.",
+    ].join("\n"),
+  },
+];
+
 function CustomDropdown({
   id,
   value,
@@ -356,6 +410,20 @@ export function AdminProductFormClient({
       .filter(Boolean)
       .join(" - ");
   }, [category, color, motifCode]);
+
+  const handleApplyDescriptionTemplate = (
+    template: (typeof DESCRIPTION_TEMPLATES)[number]
+  ) => {
+    if (description.trim().length > 0) {
+      const confirmed = window.confirm(
+        "Deskripsi produk sudah berisi teks. Yakin ingin menimpa dengan template ini?"
+      );
+      if (!confirmed) return;
+    }
+
+    const title = autoName.trim().replace(/\*/g, "") || template.defaultTitle;
+    setDescription(`${title}\n\n${template.body}`);
+  };
 
   const uploadImage = async (file: File): Promise<string | null> => {
     const formData = new FormData();
@@ -839,19 +907,38 @@ export function AdminProductFormClient({
         </div>
 
         {/* Deskripsi Singkat */}
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-2">
           <Label
             htmlFor="description"
             className="text-caption font-normal text-accent"
           >
             Deskripsi Singkat Produk
           </Label>
+
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
+              {DESCRIPTION_TEMPLATES.map((template) => (
+                <button
+                  key={template.key}
+                  type="button"
+                  onClick={() => handleApplyDescriptionTemplate(template)}
+                  className="cursor-pointer rounded-none border border-border bg-background px-2.5 py-1.5 text-caption font-normal text-primary transition-colors hover:border-accent hover:bg-secondary"
+                >
+                  {template.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-caption leading-relaxed text-muted-foreground">
+              Tips: Klik template di atas atau gunakan format &apos;- Label: Nilai&apos; agar otomatis masuk ke tabel Detail &amp; Spesifikasi Kain.
+            </p>
+          </div>
+
           <Textarea
             id="description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Masukkan Deskripsi Singkat Produk"
-            rows={4}
+            rows={8}
             className="rounded-none border-border bg-card px-4 py-3 text-base text-foreground placeholder:text-placeholder"
           />
         </div>

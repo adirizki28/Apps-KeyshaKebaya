@@ -22,14 +22,20 @@ export function BottomNav() {
     setMounted(true);
   }, []);
 
-  if (pathname.startsWith("/checkout") || pathname.startsWith("/pesanan")) {
+  if (
+    pathname.startsWith("/checkout") ||
+    pathname.startsWith("/pesanan") ||
+    pathname.startsWith("/cara-pemesanan") ||
+    pathname.startsWith("/ketentuan-retur") ||
+    pathname.startsWith("/akun/ubah-profil")
+  ) {
     return null;
   }
 
   return (
     <nav
       aria-label="Navigasi utama"
-      className="fixed bottom-0 left-0 right-0 z-40 h-[calc(4rem+env(safe-area-inset-bottom))] border-t border-divider bg-background pb-[env(safe-area-inset-bottom)]"
+      className="fixed bottom-0 left-0 right-0 z-40 h-[calc(4rem+env(safe-area-inset-bottom))] border-t border-divider bg-card pb-[env(safe-area-inset-bottom)]"
     >
       <div className="mx-auto flex h-full max-w-md items-center justify-between gap-2 px-3">
         {NAV_ITEMS.map(({ label, href, icon: Icon }) => {

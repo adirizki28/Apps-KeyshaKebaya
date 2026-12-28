@@ -74,7 +74,7 @@ function PembayaranBerhasilContent({
     : "-";
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md bg-background pb-10 text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card pb-10 text-foreground">
       <Header variant="subpage" title="Pembayaran Berhasil" backHref="/pesanan" />
 
       <div className="flex flex-col gap-6 px-4 py-6">
@@ -172,7 +172,7 @@ function PembayaranBerhasilContent({
 
 function BerhasilFallback() {
   return (
-    <div className="mx-auto min-h-dvh max-w-md bg-background text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card text-foreground">
       <Header variant="subpage" title="Pembayaran Berhasil" backHref="/pesanan" />
       <div className="flex flex-col gap-4 p-4">
         <div className="h-56 w-full animate-pulse bg-muted" />

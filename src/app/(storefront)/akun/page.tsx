@@ -27,7 +27,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { buildWhatsAppUrl } from "@/lib/order-utils";
 import { createClient } from "@/lib/supabase/client";
-import type { OrderStatus, Profile, StoreSettings } from "@/types/database";
+import { cn } from "@/lib/utils";
+import type {
+  OrderStatus,
+  Profile,
+  ProfileGender,
+  StoreSettings,
+} from "@/types/database";
 
 interface StatusCounts {
   pending: number;
@@ -58,6 +64,9 @@ export default function AkunPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
+  const [editBirthDate, setEditBirthDate] = useState("");
+  const [editGender, setEditGender] = useState<ProfileGender | "">("");
+  const [maxBirthDate, setMaxBirthDate] = useState<string | undefined>(undefined);
   const [isSaving, setIsSaving] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
 
@@ -79,12 +88,8 @@ export default function AkunPage() {
       setUserId(user.id);
       setUserEmail(user.email ?? null);
 
-      const [profileRes, ordersApiRes, settingsRes] = await Promise.all([
-        supabase
-          .from("profiles")
-          .select("*")
-          .eq("id", user.id)
-          .maybeSingle(),
+      const [profileApiRes, ordersApiRes, settingsRes] = await Promise.all([
+        fetch("/api/profile", { cache: "no-store" }),
         fetch("/api/orders", { cache: "no-store" }),
         supabase
           .from("store_settings")
@@ -93,7 +98,10 @@ export default function AkunPage() {
           .maybeSingle(),
       ]);
 
-      const fetchedProfile = (profileRes.data as Profile | null) ?? null;
+      const fetchedProfile = profileApiRes.ok
+        ? (((await profileApiRes.json()) as { profile?: Profile | null })
+            .profile ?? null)
+        : null;
       setProfile(fetchedProfile);
 
       const metaFullName =
@@ -109,6 +117,16 @@ export default function AkunPage() {
       setUserMetaPhone(metaPhone);
       setEditName(fetchedProfile?.full_name || metaFullName);
       setEditPhone(fetchedProfile?.phone || metaPhone);
+      setEditBirthDate(
+        fetchedProfile?.birth_date
+          ? String(fetchedProfile.birth_date).slice(0, 10)
+          : ""
+      );
+      setEditGender(
+        fetchedProfile?.gender === "female" || fetchedProfile?.gender === "male"
+          ? fetchedProfile.gender
+          : ""
+      );
 
       const nextCounts: StatusCounts = { ...EMPTY_COUNTS };
       if (ordersApiRes.ok) {
@@ -143,6 +161,7 @@ export default function AkunPage() {
   }, [router]);
 
   useEffect(() => {
+    setMaxBirthDate(new Date().toISOString().slice(0, 10));
     void loadAccount();
   }, [loadAccount]);
 
@@ -160,27 +179,33 @@ export default function AkunPage() {
 
     setIsSaving(true);
     try {
-      const supabase = createClient();
-      const { error } = await supabase.from("profiles").upsert(
-        {
-          id: userId,
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           full_name: trimmedName,
           phone: trimmedPhone || null,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "id" }
-      );
+          birth_date: editBirthDate || null,
+          gender: editGender || null,
+        }),
+      });
+      const json = (await res.json()) as {
+        profile?: Profile;
+        error?: string;
+      };
 
-      if (error) {
-        toast.error(`Gagal menyimpan profil: ${error.message}`);
+      if (!res.ok || !json.profile) {
+        toast.error(`Gagal menyimpan profil: ${json.error ?? "Terjadi kesalahan."}`);
         return;
       }
 
       setProfile((prev) => ({
         id: userId,
-        full_name: trimmedName,
-        phone: trimmedPhone || null,
+        full_name: json.profile!.full_name,
+        phone: json.profile!.phone,
         avatar_url: prev?.avatar_url ?? null,
+        birth_date: json.profile!.birth_date ?? null,
+        gender: (json.profile!.gender ?? null) as ProfileGender | null,
       }));
       setEditOpen(false);
       toast.success("Profil berhasil diperbarui.");
@@ -282,13 +307,12 @@ export default function AkunPage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setEditOpen(true)}
-              className="shrink-0 cursor-pointer bg-primary px-5 py-2 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
+            <Link
+              href="/akun/ubah-profil"
+              className="shrink-0 bg-primary px-5 py-2 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
             >
               Ubah
-            </button>
+            </Link>
           </div>
         )}
       </div>
@@ -393,10 +417,9 @@ export default function AkunPage() {
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setInfoModal("cara")}
-            className="flex cursor-pointer items-center justify-between py-2 text-left text-primary transition-opacity hover:opacity-75"
+          <Link
+            href="/cara-pemesanan"
+            className="flex items-center justify-between py-2 text-primary transition-opacity hover:opacity-75"
           >
             <div className="flex items-center gap-3">
               <HelpCircle className="h-5 w-5" strokeWidth={1.5} />
@@ -406,12 +429,11 @@ export default function AkunPage() {
               className="h-4 w-4 text-placeholder"
               strokeWidth={1.5}
             />
-          </button>
+          </Link>
 
-          <button
-            type="button"
-            onClick={() => setInfoModal("syarat")}
-            className="flex cursor-pointer items-center justify-between py-2 text-left text-primary transition-opacity hover:opacity-75"
+          <Link
+            href="/ketentuan-retur"
+            className="flex items-center justify-between py-2 text-primary transition-opacity hover:opacity-75"
           >
             <div className="flex items-center gap-3">
               <FileText className="h-5 w-5" strokeWidth={1.5} />
@@ -423,7 +445,7 @@ export default function AkunPage() {
               className="h-4 w-4 text-placeholder"
               strokeWidth={1.5}
             />
-          </button>
+          </Link>
         </section>
       </div>
       </div>
@@ -484,6 +506,60 @@ export default function AkunPage() {
                 placeholder="Masukkan nomor HP"
                 className="h-11 rounded-none border-border bg-card px-4 text-base text-foreground placeholder:text-placeholder"
               />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <Label
+                htmlFor="edit_birth_date"
+                className="text-base font-normal text-primary"
+              >
+                Tanggal Lahir
+              </Label>
+              <Input
+                id="edit_birth_date"
+                type="date"
+                value={editBirthDate}
+                max={maxBirthDate}
+                onChange={(e) => setEditBirthDate(e.target.value)}
+                className="h-11 rounded-none border-border bg-card px-4 text-base text-foreground"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-base font-normal text-primary">
+                Jenis Kelamin
+              </Label>
+              <div
+                role="radiogroup"
+                aria-label="Jenis Kelamin"
+                className="grid grid-cols-2 gap-2"
+              >
+                {(
+                  [
+                    { value: "female", label: "Perempuan" },
+                    { value: "male", label: "Laki-laki" },
+                  ] as const
+                ).map((opt) => {
+                  const selected = editGender === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setEditGender(opt.value)}
+                      className={cn(
+                        "flex h-10 cursor-pointer items-center justify-center border px-3 text-base font-normal transition-colors",
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-foreground hover:border-accent"
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <button

@@ -12,7 +12,9 @@ export function StorefrontMain({ children }: { children: ReactNode }) {
     pathname.startsWith("/akun") ||
     pathname.startsWith("/checkout") ||
     pathname.startsWith("/pesanan") ||
-    pathname.startsWith("/produk");
+    pathname.startsWith("/produk") ||
+    pathname.startsWith("/cara-pemesanan") ||
+    pathname.startsWith("/ketentuan-retur");
 
   return (
     <main

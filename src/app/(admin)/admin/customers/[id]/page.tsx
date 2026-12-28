@@ -64,7 +64,7 @@ async function AdminCustomerDetailContent({
   const [profileRes, addressesRes, ordersRes] = await Promise.all([
     admin
       .from("profiles")
-      .select("id, full_name, phone, role, created_at")
+      .select("id, full_name, phone, avatar_url, role, created_at")
       .eq("id", id)
       .maybeSingle(),
     admin
@@ -139,6 +139,7 @@ async function AdminCustomerDetailContent({
       profile.phone?.trim() ||
       orderRows[0]?.customer_phone?.trim() ||
       null,
+    avatar_url: profile.avatar_url?.trim() || null,
     address: formattedAddress,
     created_at: profile.created_at,
     segment: getCustomerSegment(countableCount),

@@ -78,7 +78,7 @@ export default function DaftarPage() {
       }
 
       if (data.session) {
-        router.push("/");
+        router.push("/lengkapi-profil?next=/");
         router.refresh();
         return;
       }

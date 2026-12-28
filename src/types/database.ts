@@ -150,11 +150,15 @@ export interface Address {
   created_at: string;
 }
 
+export type ProfileGender = "female" | "male";
+
 export interface Profile {
   id: string;
   full_name: string | null;
   phone: string | null;
   avatar_url?: string | null;
+  birth_date?: string | null;
+  gender?: ProfileGender | null;
   updated_at?: string | null;
   created_at?: string | null;
 }

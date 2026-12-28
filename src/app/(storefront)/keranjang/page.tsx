@@ -11,7 +11,7 @@ export default function KeranjangPage() {
   const { items, subtotal, totalItems, updateQuantity, removeItem } = useCart();
 
   return (
-    <div className="mx-auto flex h-[100dvh] max-w-md flex-col overflow-hidden bg-background text-foreground">
+    <div className="mx-auto flex h-[100dvh] max-w-md flex-col overflow-hidden bg-card text-foreground">
       <div className="shrink-0">
         <Header variant="subpage" title="Keranjang" backHref="/" />
       </div>

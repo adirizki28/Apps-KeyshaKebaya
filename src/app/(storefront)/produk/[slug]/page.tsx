@@ -6,6 +6,7 @@ import { ProductActionBar } from "@/components/storefront/ProductActionBar";
 import { ProductDetailHeader } from "@/components/storefront/ProductDetailHeader";
 import { ProductGallery } from "@/components/storefront/ProductGallery";
 import { ProductInfo } from "@/components/storefront/ProductInfo";
+import { getProductSoldCount } from "@/lib/product-sold";
 import { createClient } from "@/lib/supabase/server";
 import type { Product } from "@/types/database";
 
@@ -61,6 +62,7 @@ async function ProductDetailContent({
   }
 
   const product = data as Product;
+  const soldCount = await getProductSoldCount(product.id);
 
   return (
     <>
@@ -69,7 +71,7 @@ async function ProductDetailContent({
         images={product.images ?? []}
         productName={product.name}
       />
-      <ProductInfo product={product} />
+      <ProductInfo product={product} soldCount={soldCount} />
       <ProductActionBar product={product} />
     </>
   );

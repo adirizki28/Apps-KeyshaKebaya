@@ -4,7 +4,11 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Search, Users } from "lucide-react";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { getInitials, type CustomerSummary } from "@/lib/admin-customer";
+import {
+  getInitials,
+  type CustomerDemographics,
+  type CustomerSummary,
+} from "@/lib/admin-customer";
 import { cn, formatRupiah } from "@/lib/utils";
 
 type CustomerTab = "all" | "member" | "new";
@@ -17,8 +21,10 @@ const TABS: Array<{ key: CustomerTab; label: string }> = [
 
 export function AdminCustomersClient({
   customers,
+  demographics,
 }: {
   customers: CustomerSummary[];
+  demographics: CustomerDemographics;
 }) {
   const [activeTab, setActiveTab] = useState<CustomerTab>("all");
   const [search, setSearch] = useState("");
@@ -122,6 +128,73 @@ export function AdminCustomersClient({
         </div>
       </AdminPageHeader>
 
+      {/* Ringkasan Demografi Pembeli */}
+      <div className="px-4 pt-4">
+        <section className="flex flex-col gap-3 border border-border bg-card p-3.5">
+          <div className="flex items-center justify-between border-b border-divider pb-2">
+            <h2 className="text-h3 font-medium text-primary">
+              Demografi Pembeli
+            </h2>
+            <span className="text-label text-muted-foreground tabular-nums">
+              {demographics.totalWithGender} profil lengkap
+            </span>
+          </div>
+
+          {/* Jenis Kelamin */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between text-caption">
+              <span className="text-muted-foreground">Jenis Kelamin</span>
+              {demographics.totalWithGender > 0 ? (
+                <span className="text-primary tabular-nums">
+                  Perempuan {demographics.femalePercent}% ({demographics.femaleCount}) • Laki-laki {demographics.malePercent}% ({demographics.maleCount})
+                </span>
+              ) : (
+                <span className="text-placeholder">Belum ada data</span>
+              )}
+            </div>
+            <div className="flex h-2 w-full overflow-hidden bg-secondary">
+              {demographics.totalWithGender > 0 ? (
+                <>
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${demographics.femalePercent}%` }}
+                  />
+                  <div
+                    className="h-full bg-accent transition-all"
+                    style={{ width: `${demographics.malePercent}%` }}
+                  />
+                </>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Distribusi Usia */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-caption text-muted-foreground">
+              Kelompok Usia (Tahun)
+            </span>
+            <div className="grid grid-cols-4 gap-2">
+              {demographics.ageBuckets.map((bucket) => (
+                <div
+                  key={bucket.label}
+                  className="flex flex-col items-center gap-0.5 border border-divider bg-background py-2"
+                >
+                  <span className="text-label text-muted-foreground">
+                    {bucket.label}
+                  </span>
+                  <span className="text-base font-semibold text-primary tabular-nums">
+                    {bucket.count}
+                  </span>
+                  <span className="text-label text-placeholder tabular-nums">
+                    {bucket.percent}%
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </div>
+
       {/* Daftar Card Pelanggan */}
       <div className="px-4 pt-4">
         {filteredCustomers.length === 0 ? (
@@ -156,8 +229,16 @@ export function AdminCustomersClient({
                   {/* Bagian Atas: Avatar, Nama, WA, Badge */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary text-h3 font-medium text-primary">
-                        {getInitials(customer.full_name)}
+                      <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary text-h3 font-medium text-primary">
+                        {customer.avatar_url ? (
+                          <img
+                            src={customer.avatar_url}
+                            alt={customer.full_name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          getInitials(customer.full_name)
+                        )}
                       </div>
 
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">

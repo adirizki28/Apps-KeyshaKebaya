@@ -136,7 +136,7 @@ export function AdminSettingsClient({
   return (
     <form
       onSubmit={(e) => void handleSave(e)}
-      className="flex min-h-dvh flex-col bg-background"
+      className="flex min-h-dvh flex-col bg-card"
     >
       <AdminPageHeader title="Pengaturan" />
 

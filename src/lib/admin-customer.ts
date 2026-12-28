@@ -1,4 +1,4 @@
-import type { OrderStatus } from "@/types/database";
+import type { OrderStatus, ProfileGender } from "@/types/database";
 
 export type CustomerSegment = "member" | "new";
 export type CustomerPeriodFilter = "all" | "this_week" | "this_month" | "last_3_months";
@@ -7,11 +7,112 @@ export interface CustomerSummary {
   id: string;
   full_name: string;
   phone: string | null;
+  avatar_url: string | null;
+  birth_date: string | null;
+  gender: ProfileGender | null;
   created_at: string;
   segment: CustomerSegment;
   total_orders: number;
   total_spent: number;
   last_order_at: string | null;
+}
+
+export function normalizeProfileGender(
+  raw: string | null | undefined
+): ProfileGender | null {
+  const value = String(raw ?? "").trim().toLowerCase();
+  if (value === "male" || value === "laki-laki" || value === "laki laki") {
+    return "male";
+  }
+  if (value === "female" || value === "perempuan") {
+    return "female";
+  }
+  return null;
+}
+
+export interface AgeBucketStat {
+  label: string;
+  count: number;
+  percent: number;
+}
+
+export interface CustomerDemographics {
+  femaleCount: number;
+  maleCount: number;
+  femalePercent: number;
+  malePercent: number;
+  totalWithGender: number;
+  totalWithBirthDate: number;
+  ageBuckets: AgeBucketStat[];
+}
+
+export function calculateAgeYears(
+  birthDateIso: string | null | undefined,
+  referenceDate: Date
+): number | null {
+  if (!birthDateIso) return null;
+  const dob = new Date(birthDateIso);
+  if (Number.isNaN(dob.getTime())) return null;
+  let age = referenceDate.getFullYear() - dob.getFullYear();
+  const monthDiff = referenceDate.getMonth() - dob.getMonth();
+  if (
+    monthDiff < 0 ||
+    (monthDiff === 0 && referenceDate.getDate() < dob.getDate())
+  ) {
+    age -= 1;
+  }
+  return age >= 0 && age <= 120 ? age : null;
+}
+
+export function computeCustomerDemographics(
+  customers: Array<Pick<CustomerSummary, "birth_date" | "gender">>,
+  referenceNowMs: number
+): CustomerDemographics {
+  const refDate = new Date(referenceNowMs);
+  let femaleCount = 0;
+  let maleCount = 0;
+  let b18 = 0;
+  let b25 = 0;
+  let b35 = 0;
+  let b45 = 0;
+  let totalWithBirthDate = 0;
+
+  for (const c of customers) {
+    if (c.gender === "female") femaleCount += 1;
+    else if (c.gender === "male") maleCount += 1;
+
+    const age = calculateAgeYears(c.birth_date, refDate);
+    if (age !== null) {
+      totalWithBirthDate += 1;
+      if (age >= 18 && age <= 24) b18 += 1;
+      else if (age >= 25 && age <= 34) b25 += 1;
+      else if (age >= 35 && age <= 44) b35 += 1;
+      else if (age >= 45) b45 += 1;
+    }
+  }
+
+  const totalWithGender = femaleCount + maleCount;
+  const femalePercent =
+    totalWithGender > 0 ? Math.round((femaleCount / totalWithGender) * 100) : 0;
+  const malePercent = totalWithGender > 0 ? 100 - femalePercent : 0;
+
+  const pct = (count: number) =>
+    totalWithBirthDate > 0 ? Math.round((count / totalWithBirthDate) * 100) : 0;
+
+  return {
+    femaleCount,
+    maleCount,
+    femalePercent,
+    malePercent,
+    totalWithGender,
+    totalWithBirthDate,
+    ageBuckets: [
+      { label: "18–24", count: b18, percent: pct(b18) },
+      { label: "25–34", count: b25, percent: pct(b25) },
+      { label: "35–44", count: b35, percent: pct(b35) },
+      { label: "45+", count: b45, percent: pct(b45) },
+    ],
+  };
 }
 
 export interface CustomerOrderItemSummary {
@@ -27,6 +128,7 @@ export interface CustomerProfileDetail {
   id: string;
   full_name: string;
   phone: string | null;
+  avatar_url: string | null;
   address: string | null;
   created_at: string;
   segment: CustomerSegment;

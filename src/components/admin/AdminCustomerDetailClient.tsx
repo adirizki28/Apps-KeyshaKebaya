@@ -71,7 +71,7 @@ export function AdminCustomerDetailClient({
   const isMember = customer.segment === "member";
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background pb-10">
+    <div className="flex min-h-dvh flex-col bg-card pb-10">
       <AdminPageHeader
         title="Profil Pelanggan"
         showBack
@@ -84,8 +84,16 @@ export function AdminCustomerDetailClient({
           {/* Baris Atas: Avatar, Nama, Badge Status */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-secondary text-h2 font-medium text-primary">
-                {getInitials(customer.full_name)}
+              <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary text-h2 font-medium text-primary">
+                {customer.avatar_url ? (
+                  <img
+                    src={customer.avatar_url}
+                    alt={customer.full_name}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  getInitials(customer.full_name)
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <h2 className="truncate font-serif text-h2 font-normal text-primary">

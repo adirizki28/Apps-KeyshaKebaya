@@ -1,12 +1,15 @@
 import { Suspense } from "react";
 import { AdminCustomersClient } from "@/components/admin/AdminCustomersClient";
 import {
+  computeCustomerDemographics,
   getCustomerSegment,
   isCountableOrderStatus,
+  normalizeProfileGender,
   type CustomerSummary,
 } from "@/lib/admin-customer";
 import { requireAdmin } from "@/lib/auth/admin";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { ProfileGender } from "@/types/database";
 
 function AdminCustomersSkeleton() {
   return (
@@ -24,6 +27,9 @@ interface ProfileRow {
   full_name: string | null;
   phone: string | null;
   role: string | null;
+  avatar_url?: string | null;
+  birth_date?: string | null;
+  gender?: string | null;
   created_at: string;
 }
 
@@ -34,6 +40,10 @@ interface OrderRow {
   created_at: string;
 }
 
+function getCurrentTimestampMs(): number {
+  return Date.now();
+}
+
 async function AdminCustomersContent() {
   await requireAdmin();
   const admin = createAdminClient();
@@ -41,8 +51,7 @@ async function AdminCustomersContent() {
   const [profilesRes, ordersRes] = await Promise.all([
     admin
       .from("profiles")
-      .select("id, full_name, phone, role, created_at")
-      .neq("role", "admin")
+      .select("id, full_name, phone, role, avatar_url, birth_date, gender, created_at")
       .order("created_at", { ascending: false }),
     admin
       .from("orders")
@@ -52,6 +61,15 @@ async function AdminCustomersContent() {
 
   const profiles = (profilesRes.data as ProfileRow[] | null) ?? [];
   const orders = (ordersRes.data as OrderRow[] | null) ?? [];
+
+  const usersWithAnyOrder = new Set<string>();
+  for (const order of orders) {
+    if (order.user_id) usersWithAnyOrder.add(order.user_id);
+  }
+
+  const visibleProfiles = profiles.filter(
+    (profile) => profile.role !== "admin" || usersWithAnyOrder.has(profile.id)
+  );
 
   const statsMap = new Map<
     string,
@@ -81,18 +99,24 @@ async function AdminCustomersContent() {
     statsMap.set(order.user_id, current);
   }
 
-  const customers: CustomerSummary[] = profiles
+  const customers: CustomerSummary[] = visibleProfiles
     .map((profile) => {
       const stat = statsMap.get(profile.id) ?? {
         count: 0,
         totalSpent: 0,
         lastOrderAt: null,
       };
+      const normalizedGender: ProfileGender | null = normalizeProfileGender(
+        profile.gender
+      );
 
       return {
         id: profile.id,
         full_name: profile.full_name?.trim() || "Pelanggan Tanpa Nama",
         phone: profile.phone?.trim() || null,
+        avatar_url: profile.avatar_url?.trim() || null,
+        birth_date: profile.birth_date ? String(profile.birth_date).slice(0, 10) : null,
+        gender: normalizedGender,
         created_at: profile.created_at,
         segment: getCustomerSegment(stat.count),
         total_orders: stat.count,
@@ -109,7 +133,14 @@ async function AdminCustomersContent() {
       );
     });
 
-  return <AdminCustomersClient customers={customers} />;
+  const demographics = computeCustomerDemographics(
+    customers,
+    getCurrentTimestampMs()
+  );
+
+  return (
+    <AdminCustomersClient customers={customers} demographics={demographics} />
+  );
 }
 
 export default function AdminCustomersPage() {

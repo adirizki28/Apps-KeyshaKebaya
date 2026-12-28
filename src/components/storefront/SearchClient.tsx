@@ -112,9 +112,9 @@ export function SearchClient() {
   };
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md bg-background text-foreground">
+    <div className="mx-auto min-h-dvh max-w-md bg-card text-foreground">
       {/* Sticky Search Header */}
-      <header className="sticky top-0 z-40 border-b border-divider bg-background">
+      <header className="sticky top-0 z-40 border-b border-divider bg-card">
         <div className="flex h-14 items-center gap-2 px-4">
           <button
             type="button"

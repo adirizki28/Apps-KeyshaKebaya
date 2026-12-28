@@ -35,7 +35,13 @@ export function Header({
   };
 
   return (
-    <header className="sticky top-0 z-40 h-14 w-full border-b border-divider bg-background">
+    <header
+      className={
+        variant === "home"
+          ? "sticky top-0 z-40 h-14 w-full border-b border-divider bg-background"
+          : "sticky top-0 z-40 h-14 w-full border-b border-divider bg-card"
+      }
+    >
       <div className="mx-auto flex h-full max-w-md items-center justify-between px-4">
         {variant === "home" ? (
           <>

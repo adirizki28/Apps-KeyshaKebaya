@@ -147,7 +147,7 @@ export function AdminVoucherFormClient({
   return (
     <form
       onSubmit={(e) => void handleSubmit(e)}
-      className="flex min-h-dvh flex-col bg-background"
+      className="flex min-h-dvh flex-col bg-card"
     >
       <AdminPageHeader
         title={isEdit ? "Edit Voucher" : "Tambah Voucher"}

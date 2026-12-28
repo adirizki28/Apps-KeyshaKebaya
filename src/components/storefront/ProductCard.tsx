@@ -5,14 +5,18 @@ import type { Product } from "@/types/database";
 
 export interface ProductCardProps {
   product: Product;
+  soldCount?: number;
   unitLabel?: string;
   metadataPrimary?: string;
   metadataSecondary?: string;
   className?: string;
 }
 
+const MIN_DISPLAYED_SOLD_COUNT = 10;
+
 export function ProductCard({
   product,
+  soldCount = 0,
   unitLabel = "Panel",
   metadataPrimary,
   metadataSecondary,
@@ -21,6 +25,7 @@ export function ProductCard({
   const imageUrl = product.images?.[0] ?? null;
   const firstMeta = metadataPrimary ?? product.category;
   const secondMeta = metadataSecondary ?? product.color;
+  const showSoldCount = soldCount >= MIN_DISPLAYED_SOLD_COUNT;
 
   return (
     <Link
@@ -71,13 +76,20 @@ export function ProductCard({
               )}
             </div>
 
-            <div className="flex items-end gap-[3px] whitespace-nowrap">
-              <span className="text-base font-normal text-foreground">
-                {formatRupiah(product.price)}
-              </span>
-              <span className="text-caption font-normal text-muted-foreground">
-                / {unitLabel}
-              </span>
+            <div className="flex w-full items-end justify-between gap-1">
+              <div className="flex items-end gap-[3px] whitespace-nowrap">
+                <span className="text-base font-normal text-foreground">
+                  {formatRupiah(product.price)}
+                </span>
+                <span className="text-caption font-normal text-muted-foreground">
+                  / {unitLabel}
+                </span>
+              </div>
+              {showSoldCount ? (
+                <span className="shrink-0 text-label font-normal text-muted-foreground tabular-nums">
+                  {soldCount} Terjual
+                </span>
+              ) : null}
             </div>
           </div>
         </div>

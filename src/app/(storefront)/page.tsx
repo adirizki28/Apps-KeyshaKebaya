@@ -10,6 +10,7 @@ import {
 import { CategoryFilter } from "@/components/storefront/CategoryFilter";
 import { ProductCard } from "@/components/storefront/ProductCard";
 import { ProductCardSkeleton } from "@/components/storefront/ProductCardSkeleton";
+import { getProductSoldCounts } from "@/lib/product-sold";
 import type { Category, Product } from "@/types/database";
 
 function CategoryFilterSkeleton() {
@@ -134,10 +135,16 @@ async function ProductGrid({
     );
   }
 
+  const soldCounts = await getProductSoldCounts(products.map((p) => p.id));
+
   return (
     <div className="grid grid-cols-2 gap-3">
       {products.map((product) => (
-        <ProductCard key={product.id} product={product} />
+        <ProductCard
+          key={product.id}
+          product={product}
+          soldCount={soldCounts.get(product.id) ?? 0}
+        />
       ))}
     </div>
   );
