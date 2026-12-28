@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+
+  experimental: {
+    turbopackPluginRuntimeStrategy: 'workerThreads',
+  },
   /* config options here */
   images: {
     remotePatterns: [
