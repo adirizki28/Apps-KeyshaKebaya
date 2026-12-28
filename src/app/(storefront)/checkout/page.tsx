@@ -19,7 +19,7 @@ import { Header } from "@/components/storefront/Header";
 import { calculateVoucherDiscount } from "@/lib/admin-voucher";
 import { createClient } from "@/lib/supabase/client";
 import { formatRupiah } from "@/lib/utils";
-import type { Address, Voucher } from "@/types/database";
+import type { Address, PaymentMethod, Voucher } from "@/types/database";
 
 function CheckoutContent() {
   const router = useRouter();
@@ -36,10 +36,60 @@ function CheckoutContent() {
     useState<ShippingRateOption | null>(null);
   const [appliedVoucher, setAppliedVoucher] = useState<Voucher | null>(null);
   const [discountAmount, setDiscountAmount] = useState(0);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const [paymentMethodsLoading, setPaymentMethodsLoading] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodCode | null>(
     null
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadPaymentMethods() {
+      setPaymentMethodsLoading(true);
+      try {
+        const supabase = createClient();
+        const { data, error } = await supabase
+          .from("payment_methods")
+          .select("*")
+          .eq("is_active", true)
+          .order("sort_order", { ascending: true });
+
+        if (!active) return;
+
+        if (error || !data) {
+          setPaymentMethods([]);
+          setPaymentMethod(null);
+          return;
+        }
+
+        const list = (data as PaymentMethod[]).filter((m) => m.code);
+        setPaymentMethods(list);
+        setPaymentMethod((current) => {
+          if (
+            current &&
+            list.some((m) => m.code.toLowerCase() === current.toLowerCase())
+          ) {
+            return current;
+          }
+          return list.length > 0 ? list[0].code.toLowerCase() : null;
+        });
+      } catch {
+        if (active) {
+          setPaymentMethods([]);
+          setPaymentMethod(null);
+        }
+      } finally {
+        if (active) setPaymentMethodsLoading(false);
+      }
+    }
+
+    void loadPaymentMethods();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const totalPanels = useMemo(
     () => items.reduce((sum, item) => sum + item.quantity, 0),
@@ -301,6 +351,8 @@ function CheckoutContent() {
 
         {/* 5. Metode Pembayaran */}
         <CheckoutPayment
+          methods={paymentMethods}
+          loading={paymentMethodsLoading}
           selectedMethod={paymentMethod}
           onSelect={setPaymentMethod}
         />

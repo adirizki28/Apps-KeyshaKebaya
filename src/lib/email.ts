@@ -27,6 +27,8 @@ function getResendClient(): Resend | null {
 const PAYMENT_LABELS: Record<string, string> = {
   qris: "QRIS",
   QRIS: "QRIS",
+  gopay: "GoPay",
+  shopeepay: "ShopeePay",
   bca_va: "BCA Virtual Account",
   mandiri_va: "Mandiri Bill Payment / VA",
   bni_va: "BNI Virtual Account",

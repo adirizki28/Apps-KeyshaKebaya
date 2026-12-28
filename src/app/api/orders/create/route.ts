@@ -19,13 +19,16 @@ interface CreateOrderItemInput {
 
 type SupportedPaymentMethod =
   | "qris"
+  | "gopay"
+  | "shopeepay"
   | "bca_va"
   | "mandiri_va"
   | "bni_va"
   | "bri_va"
   | "permata_va"
   | "QRIS"
-  | "SEABANK";
+  | "SEABANK"
+  | (string & {});
 
 interface CreateOrderBody {
   items: CreateOrderItemInput[];
@@ -51,16 +54,29 @@ interface CreateOrderBody {
 }
 
 function buildMidtransPaymentPayload(
-  method: SupportedPaymentMethod
+  method: SupportedPaymentMethod,
+  callbackUrl?: string
 ): Partial<MidtransChargeRequest> & {
   payment_type: MidtransChargeRequest["payment_type"];
 } {
-  const normalized = method.toLowerCase();
+  const normalized = method.trim().toLowerCase();
   switch (normalized) {
     case "qris":
       return {
         payment_type: "qris",
         qris: { acquirer: "gopay" },
+      };
+    case "gopay":
+      return {
+        payment_type: "gopay",
+        ...(callbackUrl
+          ? { gopay: { enable_callback: true, callback_url: callbackUrl } }
+          : {}),
+      };
+    case "shopeepay":
+      return {
+        payment_type: "shopeepay",
+        ...(callbackUrl ? { shopeepay: { callback_url: callbackUrl } } : {}),
       };
     case "bca_va":
     case "seabank":
@@ -97,6 +113,18 @@ function buildMidtransPaymentPayload(
       };
   }
 }
+
+const SUPPORTED_PAYMENT_CODES = new Set([
+  "qris",
+  "gopay",
+  "shopeepay",
+  "bca_va",
+  "mandiri_va",
+  "bni_va",
+  "bri_va",
+  "permata_va",
+  "seabank",
+]);
 
 function generateOrderNumber(): string {
   const now = new Date();
@@ -186,13 +214,52 @@ export async function POST(req: NextRequest) {
       : 0;
     const totalAmount = Math.max(1, subtotal - discountAmount + shippingCost);
 
+    const normalizedPaymentMethod = String(body.payment_method)
+      .trim()
+      .toLowerCase();
+
+    if (!SUPPORTED_PAYMENT_CODES.has(normalizedPaymentMethod)) {
+      return NextResponse.json(
+        { error: "Metode pembayaran yang dipilih tidak dikenali." },
+        { status: 400 }
+      );
+    }
+
+    const admin = createAdminClient();
+
+    // Validasi metode pembayaran terhadap tabel payment_methods di Supabase
+    const { data: pmRow, error: pmError } = await admin
+      .from("payment_methods")
+      .select("code, is_active")
+      .ilike("code", normalizedPaymentMethod)
+      .maybeSingle();
+
+    if (pmError) {
+      console.error(
+        "[POST /api/orders/create] Gagal memvalidasi payment_methods:",
+        pmError
+      );
+      return NextResponse.json(
+        { error: "Gagal memvalidasi metode pembayaran." },
+        { status: 500 }
+      );
+    }
+
+    if (!pmRow || pmRow.is_active !== true) {
+      return NextResponse.json(
+        {
+          error:
+            "Metode pembayaran sedang tidak tersedia. Silakan pilih metode pembayaran lain.",
+        },
+        { status: 400 }
+      );
+    }
+
     const orderNumber = generateOrderNumber();
     const midtransOrderId = orderNumber;
     const defaultExpiresAt = new Date(
       Date.now() + 24 * 60 * 60 * 1000
     ).toISOString();
-
-    const admin = createAdminClient();
 
     // 1. Buat record order status pending di Supabase
     const { data: orderRow, error: orderError } = await admin
@@ -217,7 +284,7 @@ export async function POST(req: NextRequest) {
         total_amount: totalAmount,
         voucher_code: body.voucher_code ?? null,
         status: "pending",
-        payment_method: body.payment_method,
+        payment_method: normalizedPaymentMethod,
         midtrans_order_id: midtransOrderId,
         expires_at: defaultExpiresAt,
         notes: body.notes ?? null,
@@ -265,7 +332,14 @@ export async function POST(req: NextRequest) {
       : "https://api.sandbox.midtrans.com/v2";
     const midtransChargeUrl = `${midtransBaseUrl}/charge`;
 
-    const paymentPayload = buildMidtransPaymentPayload(body.payment_method);
+    const appUrl = (
+      process.env.NEXT_PUBLIC_APP_URL || "https://keyshakebaya.shop"
+    ).replace(/\/+$/, "");
+    const callbackUrl = `${appUrl}/pesanan/${orderRow.id}/bayar`;
+    const paymentPayload = buildMidtransPaymentPayload(
+      normalizedPaymentMethod,
+      callbackUrl
+    );
     const chargePayload: MidtransChargeRequest = {
       ...paymentPayload,
       transaction_details: {
@@ -315,12 +389,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const qrAction = chargeData.actions?.find(
+    const actions = Array.isArray(chargeData.actions) ? chargeData.actions : [];
+    const qrAction = actions.find(
       (action) => action.name === "generate-qr-code"
     );
+    const redirectAction = actions.find(
+      (action) =>
+        action.name === "deeplink-redirect" ||
+        action.name === "redirect" ||
+        action.name === "mobile_web_checkout_url" ||
+        action.name === "desktop_web_checkout_url"
+    );
     const qrUrl = qrAction?.url ?? null;
+    const paymentUrl = redirectAction?.url ?? null;
     const vaNumber =
-      body.payment_method.toLowerCase() === "mandiri_va" &&
+      normalizedPaymentMethod === "mandiri_va" &&
       chargeData.biller_code &&
       chargeData.bill_key
         ? `${chargeData.biller_code}:${chargeData.bill_key}`
@@ -339,6 +422,7 @@ export async function POST(req: NextRequest) {
         midtrans_order_id: chargeData.order_id ?? midtransOrderId,
         va_number: vaNumber,
         qr_url: qrUrl,
+        payment_url: paymentUrl,
         expires_at: expiresAt,
       })
       .eq("id", orderRow.id);
@@ -371,7 +455,7 @@ export async function POST(req: NextRequest) {
           shippingCost,
           discountAmount,
           totalAmount,
-          paymentMethod: body.payment_method,
+          paymentMethod: normalizedPaymentMethod,
         });
       } catch (emailErr) {
         console.error(
@@ -386,6 +470,7 @@ export async function POST(req: NextRequest) {
       orderNumber: orderRow.order_number,
       va_number: vaNumber,
       qr_url: qrUrl,
+      payment_url: paymentUrl,
       expires_at: expiresAt,
     });
   } catch {

@@ -2,7 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, LogOut, Save, Store, Truck, User } from "lucide-react";
+import {
+  CreditCard,
+  Loader2,
+  LogOut,
+  Save,
+  Store,
+  Truck,
+  User,
+} from "lucide-react";
 import { toast } from "sonner";
 import type { AdminStoreSettings } from "@/lib/admin-settings";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
@@ -13,15 +21,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { getInitials } from "@/lib/admin-customer";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import type { PaymentMethod } from "@/types/database";
 
 export interface AdminSettingsClientProps {
   initialSettings: AdminStoreSettings;
+  initialPaymentMethods: PaymentMethod[];
   adminName: string;
   adminEmail: string;
 }
 
 export function AdminSettingsClient({
   initialSettings,
+  initialPaymentMethods,
   adminName,
   adminEmail,
 }: AdminSettingsClientProps) {
@@ -47,10 +58,71 @@ export function AdminSettingsClient({
     initialSettings.origin_postal_code
   );
 
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>(
+    initialPaymentMethods
+  );
+  const [togglingPaymentId, setTogglingPaymentId] = useState<string | null>(
+    null
+  );
+
   const [isSaving, setIsSaving] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
 
   const isBusy = isSaving || isSigningOut;
+
+  const handleTogglePaymentMethod = async (
+    method: PaymentMethod,
+    nextActive: boolean
+  ) => {
+    const key = method.id || method.code;
+    setTogglingPaymentId(key);
+    setPaymentMethods((prev) =>
+      prev.map((m) =>
+        (m.id || m.code) === key ? { ...m, is_active: nextActive } : m
+      )
+    );
+
+    try {
+      const res = await fetch("/api/admin/payment-methods", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: method.id,
+          code: method.code,
+          is_active: nextActive,
+        }),
+      });
+
+      const json = (await res.json()) as {
+        paymentMethod?: PaymentMethod;
+        error?: string;
+      };
+
+      if (!res.ok || !json.paymentMethod) {
+        throw new Error(
+          json.error ?? "Gagal mengubah status metode pembayaran."
+        );
+      }
+
+      toast.success(
+        `${method.label || method.name || method.code} ${nextActive ? "diaktifkan" : "dinonaktifkan"}.`
+      );
+      router.refresh();
+    } catch (err) {
+      setPaymentMethods((prev) =>
+        prev.map((m) =>
+          (m.id || m.code) === key ? { ...m, is_active: !nextActive } : m
+        )
+      );
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Gagal mengubah status metode pembayaran."
+      );
+    } finally {
+      setTogglingPaymentId(null);
+    }
+  };
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -331,7 +403,67 @@ export function AdminSettingsClient({
           </div>
         </section>
 
-        {/* Section 3: Akun Admin */}
+        {/* Section 3: Metode Pembayaran */}
+        <section className="flex flex-col gap-3 border border-border bg-card p-4">
+          <div className="flex items-center gap-2 border-b border-divider pb-2.5">
+            <CreditCard className="h-4 w-4 text-accent" strokeWidth={1.75} />
+            <h2 className="text-h3 font-semibold text-foreground">
+              Metode Pembayaran
+            </h2>
+          </div>
+
+          {paymentMethods.length === 0 ? (
+            <p className="text-caption text-muted-foreground">
+              Belum ada data metode pembayaran di database.
+            </p>
+          ) : (
+            <div className="flex flex-col divide-y divide-divider">
+              {paymentMethods.map((method) => {
+                const key = method.id || method.code;
+                const isToggling = togglingPaymentId === key;
+
+                return (
+                  <div
+                    key={key}
+                    className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-base font-medium text-foreground">
+                        {method.label || method.name || method.code}
+                      </span>
+                      <span className="truncate font-mono text-caption text-muted-foreground">
+                        {method.code}
+                      </span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span
+                        className={cn(
+                          "px-2 py-0.5 text-caption font-medium",
+                          method.is_active
+                            ? "bg-status-success-bg text-status-success-text"
+                            : "bg-secondary text-muted-foreground"
+                        )}
+                      >
+                        {method.is_active ? "Aktif" : "Nonaktif"}
+                      </span>
+                      <BannerToggleSwitch
+                        checked={method.is_active}
+                        onCheckedChange={(checked) =>
+                          void handleTogglePaymentMethod(method, checked)
+                        }
+                        disabled={isBusy || isToggling}
+                        ariaLabel={`Aktifkan atau nonaktifkan ${method.label || method.name || method.code}`}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Section 4: Akun Admin */}
         <section className="flex flex-col gap-4 border border-border bg-card p-4">
           <div className="flex items-center gap-2 border-b border-divider pb-2.5">
             <User className="h-4 w-4 text-accent" strokeWidth={1.75} />

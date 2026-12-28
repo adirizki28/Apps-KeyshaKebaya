@@ -1,5 +1,7 @@
 export type MidtransPaymentType =
   | "qris"
+  | "gopay"
+  | "shopeepay"
   | "bank_transfer"
   | "permata"
   | "echannel";
@@ -39,6 +41,13 @@ export interface MidtransChargeRequest {
   customer_details?: MidtransCustomerDetails;
   qris?: {
     acquirer?: "gopay" | "airpay shopee";
+  };
+  gopay?: {
+    enable_callback?: boolean;
+    callback_url?: string;
+  };
+  shopeepay?: {
+    callback_url?: string;
   };
   bank_transfer?: {
     bank: "bca" | "bni" | "bri" | "permata" | "cimb";

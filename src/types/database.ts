@@ -162,3 +162,15 @@ export interface Profile {
   updated_at?: string | null;
   created_at?: string | null;
 }
+
+export interface PaymentMethod {
+  id: string;
+  code: string;
+  label?: string | null;
+  name?: string | null;
+  subtitle?: string | null;
+  description?: string | null;
+  category?: string | null;
+  sort_order: number;
+  is_active: boolean;
+}
