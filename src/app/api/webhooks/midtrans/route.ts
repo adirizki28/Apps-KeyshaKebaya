@@ -1,6 +1,9 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { sendPaymentSuccessEmail } from "@/lib/email";
+import {
+  sendAdminNewOrderEmail,
+  sendPaymentSuccessEmail,
+} from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { incrementVoucherUsedCount } from "@/lib/voucher-usage-server";
 import type { OrderStatus } from "@/types/database";
@@ -166,7 +169,7 @@ export async function POST(req: NextRequest) {
         .eq("id", existingOrder.id)
         .eq("status", "pending")
         .select(
-          "id, order_number, customer_name, customer_email, total_amount, payment_method, voucher_code"
+          "id, order_number, customer_name, customer_email, customer_phone, total_amount, payment_method, voucher_code, shipping_courier, shipping_service, paid_at"
         )
         .maybeSingle();
 
@@ -209,6 +212,40 @@ export async function POST(req: NextRequest) {
             emailErr
           );
         }
+      }
+
+      // Notifikasi email pesanan baru ke admin (non-blocking)
+      try {
+        const { data: orderItems } = await admin
+          .from("order_items")
+          .select("product_name, quantity, unit_price, size, color")
+          .eq("order_id", updatedOrder.id);
+
+        await sendAdminNewOrderEmail({
+          orderId: updatedOrder.id,
+          orderNumber: updatedOrder.order_number,
+          paidAt: updatedOrder.paid_at,
+          customerName: updatedOrder.customer_name,
+          customerPhone: updatedOrder.customer_phone,
+          items: (orderItems ?? []).map((item) => ({
+            name: String(item.product_name ?? "Produk"),
+            quantity: Number(item.quantity ?? 1),
+            price:
+              item.unit_price !== null && item.unit_price !== undefined
+                ? Number(item.unit_price)
+                : undefined,
+            size: (item.size as string | null) ?? null,
+            color: (item.color as string | null) ?? null,
+          })),
+          totalAmount: updatedOrder.total_amount,
+          shippingCourier: updatedOrder.shipping_courier,
+          shippingService: updatedOrder.shipping_service,
+        });
+      } catch (adminEmailErr) {
+        console.error(
+          "[POST /api/webhooks/midtrans] Gagal kirim email notifikasi admin:",
+          adminEmailErr
+        );
       }
 
       return NextResponse.json({

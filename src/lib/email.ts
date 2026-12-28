@@ -355,3 +355,169 @@ export async function sendOrderShippedEmail({
     html,
   });
 }
+
+function getAdminRecipients(): string[] {
+  const raw = process.env.ADMIN_NOTIFICATION_EMAIL;
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((email) => email.trim())
+    .filter((email) => email.length > 0);
+}
+
+function formatWibDateTime(isoString?: string | null): string {
+  const date = isoString ? new Date(isoString) : new Date();
+  if (Number.isNaN(date.getTime())) return "-";
+  return (
+    new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(date) + " WIB"
+  );
+}
+
+function getAdminBaseUrl(): string {
+  const appUrl = getAppUrl();
+  if (appUrl.startsWith("https://")) {
+    return appUrl;
+  }
+  return "https://keyshakebaya.shop";
+}
+
+export interface AdminOrderEmailItem {
+  name: string;
+  quantity: number;
+  price?: number;
+  size?: string | null;
+  color?: string | null;
+}
+
+export async function sendAdminNewOrderEmail({
+  orderId,
+  orderNumber,
+  paidAt,
+  customerName,
+  customerPhone,
+  items,
+  totalAmount,
+  shippingCourier,
+  shippingService,
+}: {
+  orderId: string;
+  orderNumber: string;
+  paidAt?: string | null;
+  customerName: string;
+  customerPhone?: string | null;
+  items: AdminOrderEmailItem[];
+  totalAmount: number;
+  shippingCourier?: string | null;
+  shippingService?: string | null;
+}) {
+  const recipients = getAdminRecipients();
+  if (recipients.length === 0) {
+    return;
+  }
+
+  const resend = getResendClient();
+  if (!resend) return;
+
+  const adminOrderUrl = `${getAdminBaseUrl()}/admin/pesanan/${orderId}`;
+  const { courierLabel, serviceLabel } = formatCourierLabel(
+    shippingCourier,
+    shippingService
+  );
+  const courierDisplay =
+    [courierLabel, serviceLabel].filter(Boolean).join(" ") || "-";
+  const paidAtDisplay = formatWibDateTime(paidAt);
+
+  const itemsRows =
+    items.length > 0
+      ? items
+          .map((item) => {
+            const meta = [item.size, item.color].filter(Boolean).join(" • ");
+            const lineTotal =
+              item.price !== undefined
+                ? formatRupiah(item.price * item.quantity)
+                : "";
+            return `<tr>
+              <td style="padding:8px 0;border-bottom:1px solid #EAE5DF;font-size:13px;color:#262220;">
+                ${escapeHtml(item.name)}${
+                  meta
+                    ? `<br/><span style="font-size:11px;color:#9E958C;">${escapeHtml(meta)}</span>`
+                    : ""
+                }
+              </td>
+              <td align="center" style="padding:8px 8px;border-bottom:1px solid #EAE5DF;font-size:12px;color:#5E5650;white-space:nowrap;">
+                ${item.quantity}x
+              </td>
+              <td align="right" style="padding:8px 0;border-bottom:1px solid #EAE5DF;font-size:13px;color:#262220;white-space:nowrap;">
+                ${lineTotal}
+              </td>
+            </tr>`;
+          })
+          .join("")
+      : `<tr>
+          <td colspan="3" style="padding:8px 0;font-size:12px;color:#9E958C;">
+            Detail item tersedia di halaman admin.
+          </td>
+        </tr>`;
+
+  const html = renderEmailLayout({
+    title: `[Order Baru] #${orderNumber} - ${customerName}`,
+    preheader: `Pesanan #${orderNumber} dari ${customerName} sudah lunas (${formatRupiah(totalAmount)}).`,
+    contentHtml: `
+      <div style="background-color:#EFF4F0;color:#3B5E4A;padding:12px 14px;font-size:13px;font-weight:600;margin-bottom:20px;">
+        Pesanan Baru Lunas — Perlu Dikemas
+      </div>
+
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FAF8F5;border:1px solid #E6E0D8;margin-bottom:20px;">
+        <tr>
+          <td style="padding:10px 14px 4px;font-size:12px;color:#5E5650;">No. Pesanan</td>
+          <td align="right" style="padding:10px 14px 4px;font-size:12px;font-weight:600;color:#262220;">#${escapeHtml(orderNumber)}</td>
+        </tr>
+        <tr>
+          <td style="padding:4px 14px;font-size:12px;color:#5E5650;">Waktu Pembayaran</td>
+          <td align="right" style="padding:4px 14px;font-size:12px;color:#262220;">${escapeHtml(paidAtDisplay)}</td>
+        </tr>
+        <tr>
+          <td style="padding:4px 14px;font-size:12px;color:#5E5650;">Nama Pembeli</td>
+          <td align="right" style="padding:4px 14px;font-size:12px;font-weight:600;color:#262220;">${escapeHtml(customerName)}</td>
+        </tr>
+        <tr>
+          <td style="padding:4px 14px 10px;font-size:12px;color:#5E5650;">No. WhatsApp / HP</td>
+          <td align="right" style="padding:4px 14px 10px;font-size:12px;color:#262220;">${escapeHtml(customerPhone || "-")}</td>
+        </tr>
+      </table>
+
+      <p style="margin:0 0 8px;font-size:13px;font-weight:600;color:#262220;">Daftar Item</p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:16px;">
+        ${itemsRows}
+      </table>
+
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #E6E0D8;padding-top:10px;">
+        <tr>
+          <td style="padding:8px 0 4px;font-size:12px;color:#5E5650;">Kurir Pengiriman</td>
+          <td align="right" style="padding:8px 0 4px;font-size:12px;font-weight:600;color:#262220;">${escapeHtml(courierDisplay)}</td>
+        </tr>
+        <tr>
+          <td style="padding:4px 0 0;font-size:14px;font-weight:600;color:#262220;">Total Pembayaran</td>
+          <td align="right" style="padding:4px 0 0;font-size:14px;font-weight:600;color:#262220;">${formatRupiah(totalAmount)}</td>
+        </tr>
+      </table>
+
+      ${renderButton(adminOrderUrl, "Lihat Detail Pesanan di Admin")}
+    `,
+  });
+
+  await resend.emails.send({
+    from: getFromAddress(),
+    to: recipients,
+    subject: `[Order Baru] #${orderNumber} - ${customerName}`,
+    html,
+  });
+}
