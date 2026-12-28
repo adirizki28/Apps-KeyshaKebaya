@@ -98,7 +98,11 @@ function buildMidtransPaymentPayload(
   }
 }
 
-const MIDTRANS_SANDBOX_CHARGE_URL = "https://api.sandbox.midtrans.com/v2/charge";
+const MIDTRANS_BASE_URL =
+  process.env.MIDTRANS_IS_PRODUCTION === "true"
+    ? "https://api.midtrans.com/v2"
+    : "https://api.sandbox.midtrans.com/v2";
+const MIDTRANS_CHARGE_URL = `${MIDTRANS_BASE_URL}/charge`;
 
 function generateOrderNumber(): string {
   const now = new Date();
@@ -143,6 +147,36 @@ export async function POST(req: NextRequest) {
     if (!body.address || !body.shipping || !body.payment_method) {
       return NextResponse.json(
         { error: "Data alamat, pengiriman, atau pembayaran belum lengkap." },
+        { status: 400 }
+      );
+    }
+
+    const recipientName = String(body.address.recipient_name ?? "").trim();
+    const recipientPhone = String(body.address.phone ?? "").trim();
+    const fullAddress = String(body.address.full_address ?? "").trim();
+    const city = String(body.address.city ?? "").trim();
+    const province = String(body.address.province ?? "").trim();
+    const postalCode = String(body.address.postal_code ?? "").trim();
+
+    if (
+      !recipientName ||
+      !recipientPhone ||
+      !fullAddress ||
+      !city ||
+      !province
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Nama penerima, nomor HP, alamat lengkap, kota, dan provinsi wajib diisi.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!/^\d{5}$/.test(postalCode)) {
+      return NextResponse.json(
+        { error: "Kode pos pengiriman harus terdiri dari 5 digit angka." },
         { status: 400 }
       );
     }
@@ -249,7 +283,7 @@ export async function POST(req: NextRequest) {
 
     const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString("base64")}`;
 
-    const midtransRes = await fetch(MIDTRANS_SANDBOX_CHARGE_URL, {
+    const midtransRes = await fetch(MIDTRANS_CHARGE_URL, {
       method: "POST",
       headers: {
         Accept: "application/json",

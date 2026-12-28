@@ -67,9 +67,13 @@ export async function GET(
       return NextResponse.json({ status: order.status });
     }
 
+    const midtransBaseUrl =
+      process.env.MIDTRANS_IS_PRODUCTION === "true"
+        ? "https://api.midtrans.com/v2"
+        : "https://api.sandbox.midtrans.com/v2";
     const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString("base64")}`;
     const res = await fetch(
-      `https://api.sandbox.midtrans.com/v2/${encodeURIComponent(refId)}/status`,
+      `${midtransBaseUrl}/${encodeURIComponent(refId)}/status`,
       {
         headers: {
           Accept: "application/json",
@@ -86,51 +90,108 @@ export async function GET(
     const data = (await res.json()) as MidtransChargeResponse;
     const nextStatus = mapStatus(data.transaction_status, data.fraud_status);
 
-    if (nextStatus && nextStatus !== order.status) {
-      const updatePayload: Record<string, unknown> = {
-        status: nextStatus,
-        updated_at: new Date().toISOString(),
-      };
-      if (nextStatus === "paid") {
-        updatePayload.paid_at = new Date().toISOString();
+    if (!nextStatus || nextStatus === order.status) {
+      return NextResponse.json({ status: order.status, synced: false });
+    }
+
+    const nowIso = new Date().toISOString();
+
+    if (nextStatus === "paid") {
+      // Atomic conditional update: hanya 1 request (webhook atau polling) yang boleh memproses transisi pending -> paid
+      const { data: updatedOrder, error: updateError } = await admin
+        .from("orders")
+        .update({
+          status: "paid",
+          paid_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq("id", order.id)
+        .eq("status", "pending")
+        .select("id")
+        .maybeSingle();
+
+      if (updateError) {
+        return NextResponse.json(
+          { error: `Gagal memperbarui status pesanan: ${updateError.message}` },
+          { status: 500 }
+        );
       }
-      await admin.from("orders").update(updatePayload).eq("id", order.id);
 
-      const wasAlreadyPaid =
-        order.status === "paid" ||
-        order.status === "processing" ||
-        order.status === "shipped" ||
-        order.status === "delivered";
+      if (!updatedOrder) {
+        const { data: latest } = await admin
+          .from("orders")
+          .select("status")
+          .eq("id", order.id)
+          .maybeSingle();
+        return NextResponse.json({
+          status: latest?.status ?? order.status,
+          synced: false,
+        });
+      }
 
-      if (nextStatus === "paid") {
-        if (!wasAlreadyPaid && order.voucher_code) {
-          await incrementVoucherUsedCount(
-            order.voucher_code,
-            "GET /api/orders/[id]/status"
+      if (order.voucher_code) {
+        await incrementVoucherUsedCount(
+          order.voucher_code,
+          "GET /api/orders/[id]/status"
+        );
+      }
+
+      const recipient = order.customer_email || user.email;
+      if (recipient) {
+        try {
+          await sendPaymentSuccessEmail({
+            to: recipient,
+            customerName: order.customer_name,
+            orderId: order.id,
+            orderNumber: order.order_number,
+            totalAmount: order.total_amount,
+            paymentMethod: order.payment_method,
+          });
+        } catch (emailErr) {
+          console.error(
+            "[GET /api/orders/[id]/status] Gagal kirim email pembayaran:",
+            emailErr
           );
         }
-
-        const recipient = order.customer_email || user.email;
-        if (recipient) {
-          try {
-            await sendPaymentSuccessEmail({
-              to: recipient,
-              customerName: order.customer_name,
-              orderId: order.id,
-              orderNumber: order.order_number,
-              totalAmount: order.total_amount,
-              paymentMethod: order.payment_method,
-            });
-          } catch (emailErr) {
-            console.error(
-              "[GET /api/orders/[id]/status] Gagal kirim email pembayaran:",
-              emailErr
-            );
-          }
-        }
       }
 
-      return NextResponse.json({ status: nextStatus, synced: true });
+      return NextResponse.json({ status: "paid", synced: true });
+    }
+
+    if (nextStatus === "cancelled") {
+      const { data: cancelledOrder } = await admin
+        .from("orders")
+        .update({
+          status: "cancelled",
+          updated_at: nowIso,
+        })
+        .eq("id", order.id)
+        .eq("status", "pending")
+        .select("id")
+        .maybeSingle();
+
+      return NextResponse.json({
+        status: cancelledOrder ? "cancelled" : order.status,
+        synced: Boolean(cancelledOrder),
+      });
+    }
+
+    if (nextStatus === "refunded") {
+      const { data: refundedOrder } = await admin
+        .from("orders")
+        .update({
+          status: "refunded",
+          updated_at: nowIso,
+        })
+        .eq("id", order.id)
+        .in("status", ["paid", "processing", "shipped", "delivered"])
+        .select("id")
+        .maybeSingle();
+
+      return NextResponse.json({
+        status: refundedOrder ? "refunded" : order.status,
+        synced: Boolean(refundedOrder),
+      });
     }
 
     return NextResponse.json({ status: order.status, synced: false });

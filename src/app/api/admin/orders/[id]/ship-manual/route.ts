@@ -28,6 +28,30 @@ export async function PATCH(
     }
 
     const admin = createAdminClient();
+    const { data: existingOrder, error: fetchError } = await admin
+      .from("orders")
+      .select("id, status")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (fetchError || !existingOrder) {
+      return NextResponse.json(
+        { error: fetchError?.message ?? "Pesanan tidak ditemukan." },
+        { status: fetchError ? 500 : 404 }
+      );
+    }
+
+    const currentStatus = String(existingOrder.status ?? "").toLowerCase();
+    if (currentStatus !== "paid" && currentStatus !== "processing") {
+      return NextResponse.json(
+        {
+          error:
+            "Resi manual hanya dapat disimpan untuk pesanan berstatus Dibayar atau Perlu Dikemas.",
+        },
+        { status: 400 }
+      );
+    }
+
     const { data: updatedOrder, error } = await admin
       .from("orders")
       .update({
@@ -37,6 +61,7 @@ export async function PATCH(
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
+      .in("status", ["paid", "processing"])
       .select(
         "id, order_number, customer_name, customer_email, shipping_courier, shipping_service, tracking_number"
       )
@@ -44,8 +69,12 @@ export async function PATCH(
 
     if (error || !updatedOrder) {
       return NextResponse.json(
-        { error: error?.message ?? "Pesanan tidak ditemukan." },
-        { status: error ? 500 : 404 }
+        {
+          error:
+            error?.message ??
+            "Pesanan tidak dapat diperbarui karena statusnya sudah berubah.",
+        },
+        { status: error ? 500 : 409 }
       );
     }
 

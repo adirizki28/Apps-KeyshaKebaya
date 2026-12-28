@@ -5,6 +5,7 @@ import {
   formatFullAddress,
   getCustomerSegment,
   isCountableOrderStatus,
+  normalizeProfileGender,
   type CustomerOrderItemSummary,
   type CustomerProfileDetail,
 } from "@/lib/admin-customer";
@@ -64,7 +65,9 @@ async function AdminCustomerDetailContent({
   const [profileRes, addressesRes, ordersRes] = await Promise.all([
     admin
       .from("profiles")
-      .select("id, full_name, phone, avatar_url, role, created_at")
+      .select(
+        "id, full_name, phone, avatar_url, birth_date, gender, role, created_at"
+      )
       .eq("id", id)
       .maybeSingle(),
     admin
@@ -140,6 +143,10 @@ async function AdminCustomerDetailContent({
       orderRows[0]?.customer_phone?.trim() ||
       null,
     avatar_url: profile.avatar_url?.trim() || null,
+    birth_date: profile.birth_date
+      ? String(profile.birth_date).slice(0, 10)
+      : null,
+    gender: normalizeProfileGender(profile.gender),
     address: formattedAddress,
     created_at: profile.created_at,
     segment: getCustomerSegment(countableCount),

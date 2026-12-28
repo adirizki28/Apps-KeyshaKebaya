@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PrintLabelClient } from "@/components/admin/PrintLabelClient";
 import { requireAdmin } from "@/lib/auth/admin";
 import { formatCourierLabel } from "@/lib/order-utils";
+import { getResolvedStoreSettings } from "@/lib/store-settings-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 async function LabelContent({
@@ -101,6 +102,8 @@ async function LabelContent({
     }>) ?? []
   ).map((i) => ({ name: i.product_name, quantity: i.quantity }));
 
+  const storeSettings = await getResolvedStoreSettings();
+
   return (
     <PrintLabelClient
       orderId={order.id}
@@ -111,14 +114,10 @@ async function LabelContent({
       recipientName={order.customer_name}
       recipientPhone={order.customer_phone}
       recipientAddress={recipientAddress}
-      senderName={process.env.STORE_ORIGIN_NAME || "Keysha Kebaya"}
-      senderPhone={process.env.STORE_ORIGIN_PHONE || "-"}
+      senderName={storeSettings.origin_contact_name || "Keysha Kebaya"}
+      senderPhone={storeSettings.origin_contact_phone || "-"}
       senderAddress={
-        [
-          process.env.STORE_ORIGIN_ADDRESS,
-          process.env.STORE_ORIGIN_POSTAL_CODE ||
-            process.env.ORIGIN_POSTAL_CODE,
-        ]
+        [storeSettings.origin_address, storeSettings.origin_postal_code]
           .filter(Boolean)
           .join(", ") || "Sukabumi, Jawa Barat"
       }

@@ -36,7 +36,7 @@ export function CartItem({
   return (
     <div
       className={cn(
-        "flex w-full items-center justify-between gap-3 bg-background",
+        "flex w-full items-center justify-between gap-3 bg-white",
         className
       )}
     >

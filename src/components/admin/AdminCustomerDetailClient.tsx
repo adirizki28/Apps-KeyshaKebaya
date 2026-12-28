@@ -141,6 +141,30 @@ export function AdminCustomerDetailClient({
             </button>
           </div>
 
+          {/* Baris Tanggal Lahir & Jenis Kelamin */}
+          <div className="grid grid-cols-2 gap-3 border-t border-divider pt-3">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-caption text-muted-foreground">
+                Tanggal Lahir
+              </span>
+              <span className="text-base font-medium text-foreground tabular-nums">
+                {formatOrderDateShort(customer.birth_date)}
+              </span>
+            </div>
+            <div className="flex flex-col gap-0.5 border-l border-divider pl-3">
+              <span className="text-caption text-muted-foreground">
+                Jenis Kelamin
+              </span>
+              <span className="text-base font-medium text-foreground">
+                {customer.gender === "female"
+                  ? "Perempuan"
+                  : customer.gender === "male"
+                    ? "Laki-laki"
+                    : "-"}
+              </span>
+            </div>
+          </div>
+
           {/* Baris Alamat */}
           <div className="flex items-start justify-between gap-3 border-t border-divider pt-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">

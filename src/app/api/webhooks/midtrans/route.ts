@@ -38,6 +38,13 @@ function mapMidtransStatus(
   return null;
 }
 
+function safeCompareHex(a: string, b: string): boolean {
+  const bufA = Buffer.from(a.toLowerCase(), "utf8");
+  const bufB = Buffer.from(b.toLowerCase(), "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export async function POST(req: NextRequest) {
   try {
     const serverKey = process.env.MIDTRANS_SERVER_KEY;
@@ -81,8 +88,8 @@ export async function POST(req: NextRequest) {
       .digest("hex");
 
     const isValid =
-      signature_key === expectedWithServerKey ||
-      signature_key === expectedWithSignatureKey;
+      safeCompareHex(signature_key, expectedWithServerKey) ||
+      safeCompareHex(signature_key, expectedWithSignatureKey);
 
     if (!isValid) {
       return NextResponse.json(
@@ -98,78 +105,181 @@ export async function POST(req: NextRequest) {
 
     const admin = createAdminClient();
 
-    // Cek status pesanan sebelumnya agar penambahan used_count voucher bersifat idempotent
-    const { data: existingOrder } = await admin
+    // Lookup aman tanpa interpolasi filter .or()
+    let { data: existingOrder } = await admin
       .from("orders")
-      .select("id, status, voucher_code")
-      .or(`midtrans_order_id.eq.${order_id},order_number.eq.${order_id}`)
+      .select(
+        "id, order_number, status, total_amount, customer_name, customer_email, payment_method, voucher_code"
+      )
+      .eq("midtrans_order_id", order_id)
       .maybeSingle();
 
-    const wasAlreadyPaid =
-      existingOrder?.status === "paid" ||
-      existingOrder?.status === "processing" ||
-      existingOrder?.status === "shipped" ||
-      existingOrder?.status === "delivered";
+    if (!existingOrder) {
+      const byOrderNumber = await admin
+        .from("orders")
+        .select(
+          "id, order_number, status, total_amount, customer_name, customer_email, payment_method, voucher_code"
+        )
+        .eq("order_number", order_id)
+        .maybeSingle();
+      existingOrder = byOrderNumber.data;
+    }
 
-    const updateData: Record<string, unknown> = {
-      status: mappedStatus,
-      midtrans_transaction_id: transaction_id ?? undefined,
-      updated_at: new Date().toISOString(),
-    };
+    if (!existingOrder) {
+      return NextResponse.json(
+        { error: "Pesanan tidak ditemukan." },
+        { status: 404 }
+      );
+    }
+
+    // Validasi nominal gross_amount terhadap total_amount di database
+    const parsedGrossAmount = Number(gross_amount);
+    const expectedTotalAmount = Number(existingOrder.total_amount);
+    if (
+      !Number.isFinite(parsedGrossAmount) ||
+      !Number.isFinite(expectedTotalAmount) ||
+      Math.round(parsedGrossAmount) !== Math.round(expectedTotalAmount)
+    ) {
+      console.error("[POST /api/webhooks/midtrans] Nominal mismatch:", {
+        order_id,
+        gross_amount,
+        expectedTotalAmount,
+      });
+      return NextResponse.json(
+        { error: "Nominal pembayaran tidak sesuai dengan total pesanan." },
+        { status: 400 }
+      );
+    }
+
+    const nowIso = new Date().toISOString();
 
     if (mappedStatus === "paid") {
-      updateData.paid_at = new Date().toISOString();
-    }
+      // Atomic conditional update: hanya transisi pending -> paid yang boleh mengubah 1 baris
+      const { data: updatedOrder, error } = await admin
+        .from("orders")
+        .update({
+          status: "paid",
+          paid_at: nowIso,
+          midtrans_transaction_id: transaction_id ?? undefined,
+          updated_at: nowIso,
+        })
+        .eq("id", existingOrder.id)
+        .eq("status", "pending")
+        .select(
+          "id, order_number, customer_name, customer_email, total_amount, payment_method, voucher_code"
+        )
+        .maybeSingle();
 
-    const { data: updatedOrder, error } = await admin
-      .from("orders")
-      .update(updateData)
-      .or(`midtrans_order_id.eq.${order_id},order_number.eq.${order_id}`)
-      .select(
-        "id, order_number, customer_name, customer_email, total_amount, payment_method, voucher_code"
-      )
-      .maybeSingle();
-
-    if (error) {
-      return NextResponse.json(
-        { error: `Gagal memperbarui status pesanan: ${error.message}` },
-        { status: 500 }
-      );
-    }
-
-    // Increment used_count voucher +1 saat pesanan pertama kali berubah menjadi paid
-    const voucherCode =
-      updatedOrder?.voucher_code ?? existingOrder?.voucher_code ?? null;
-
-    if (mappedStatus === "paid" && !wasAlreadyPaid && voucherCode) {
-      await incrementVoucherUsedCount(
-        voucherCode,
-        "POST /api/webhooks/midtrans"
-      );
-    }
-
-    if (mappedStatus === "paid" && updatedOrder?.customer_email) {
-      try {
-        await sendPaymentSuccessEmail({
-          to: updatedOrder.customer_email,
-          customerName: updatedOrder.customer_name,
-          orderId: updatedOrder.id,
-          orderNumber: updatedOrder.order_number,
-          totalAmount: updatedOrder.total_amount,
-          paymentMethod: updatedOrder.payment_method,
-        });
-      } catch (emailErr) {
-        console.error(
-          "[POST /api/webhooks/midtrans] Gagal kirim email pembayaran:",
-          emailErr
+      if (error) {
+        return NextResponse.json(
+          { error: `Gagal memperbarui status pesanan: ${error.message}` },
+          { status: 500 }
         );
       }
+
+      if (!updatedOrder) {
+        return NextResponse.json({
+          received: true,
+          order_id,
+          status: existingOrder.status,
+          idempotent: true,
+        });
+      }
+
+      if (updatedOrder.voucher_code) {
+        await incrementVoucherUsedCount(
+          updatedOrder.voucher_code,
+          "POST /api/webhooks/midtrans"
+        );
+      }
+
+      if (updatedOrder.customer_email) {
+        try {
+          await sendPaymentSuccessEmail({
+            to: updatedOrder.customer_email,
+            customerName: updatedOrder.customer_name,
+            orderId: updatedOrder.id,
+            orderNumber: updatedOrder.order_number,
+            totalAmount: updatedOrder.total_amount,
+            paymentMethod: updatedOrder.payment_method,
+          });
+        } catch (emailErr) {
+          console.error(
+            "[POST /api/webhooks/midtrans] Gagal kirim email pembayaran:",
+            emailErr
+          );
+        }
+      }
+
+      return NextResponse.json({
+        received: true,
+        order_id,
+        status: "paid",
+      });
     }
 
+    if (mappedStatus === "cancelled") {
+      const { data: cancelledOrder, error } = await admin
+        .from("orders")
+        .update({
+          status: "cancelled",
+          midtrans_transaction_id: transaction_id ?? undefined,
+          updated_at: nowIso,
+        })
+        .eq("id", existingOrder.id)
+        .eq("status", "pending")
+        .select("id")
+        .maybeSingle();
+
+      if (error) {
+        return NextResponse.json(
+          { error: `Gagal memperbarui status pesanan: ${error.message}` },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({
+        received: true,
+        order_id,
+        status: cancelledOrder ? "cancelled" : existingOrder.status,
+        idempotent: !cancelledOrder,
+      });
+    }
+
+    if (mappedStatus === "refunded") {
+      const { data: refundedOrder, error } = await admin
+        .from("orders")
+        .update({
+          status: "refunded",
+          midtrans_transaction_id: transaction_id ?? undefined,
+          updated_at: nowIso,
+        })
+        .eq("id", existingOrder.id)
+        .in("status", ["paid", "processing", "shipped", "delivered"])
+        .select("id")
+        .maybeSingle();
+
+      if (error) {
+        return NextResponse.json(
+          { error: `Gagal memperbarui status pesanan: ${error.message}` },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({
+        received: true,
+        order_id,
+        status: refundedOrder ? "refunded" : existingOrder.status,
+        idempotent: !refundedOrder,
+      });
+    }
+
+    // mappedStatus === "pending": jangan pernah menurunkan status pesanan yang sudah maju
     return NextResponse.json({
       received: true,
       order_id,
-      status: mappedStatus,
+      status: existingOrder.status,
+      ignored: true,
     });
   } catch {
     return NextResponse.json(

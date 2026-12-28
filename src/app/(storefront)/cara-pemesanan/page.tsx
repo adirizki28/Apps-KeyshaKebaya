@@ -43,7 +43,7 @@ const USAGE_ITEMS = [
 export default function CaraPemesananPage() {
   return (
     <div className="mx-auto min-h-[100dvh] max-w-md bg-card pb-[calc(5.25rem+env(safe-area-inset-bottom))] text-foreground">
-      <Header variant="subpage" title="Cara Pemesanan" />
+      <Header variant="subpage" title="Cara Pemesanan" backHref="/akun" />
 
       <div className="flex flex-col gap-6 px-4 py-6">
         {/* 4 Langkah Mudah Belanja */}

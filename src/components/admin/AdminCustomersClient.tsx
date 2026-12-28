@@ -136,7 +136,7 @@ export function AdminCustomersClient({
               Demografi Pembeli
             </h2>
             <span className="text-label text-muted-foreground tabular-nums">
-              {demographics.totalWithGender} profil lengkap
+              {demographics.totalCompleteProfiles} profil lengkap
             </span>
           </div>
 
@@ -173,7 +173,14 @@ export function AdminCustomersClient({
             <span className="text-caption text-muted-foreground">
               Kelompok Usia (Tahun)
             </span>
-            <div className="grid grid-cols-4 gap-2">
+            <div
+              className={cn(
+                "grid gap-2",
+                demographics.ageBuckets.length > 4
+                  ? "grid-cols-5"
+                  : "grid-cols-4"
+              )}
+            >
               {demographics.ageBuckets.map((bucket) => (
                 <div
                   key={bucket.label}

@@ -3,6 +3,10 @@
 		"FIGMA MCP": {
 			"url": "https://mcp.figma.com/mcp",
 			"type": "http"
+		},
+		"figma mcp": {
+			"url": "https://mcp.figma.com/mcp",
+			"type": "http"
 		}
 	}
 }

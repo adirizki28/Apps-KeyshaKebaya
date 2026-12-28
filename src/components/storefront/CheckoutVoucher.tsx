@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import {
   calculateVoucherDiscount,
   getVoucherQuota,
+  isVoucherExpired,
 } from "@/lib/admin-voucher";
 import { createClient } from "@/lib/supabase/client";
 import { formatRupiah } from "@/lib/utils";
@@ -72,7 +73,7 @@ export function CheckoutVoucher({
         return;
       }
 
-      if (voucher.expires_at && new Date(voucher.expires_at).getTime() < now) {
+      if (isVoucherExpired(voucher.expires_at)) {
         setFeedback({
           type: "error",
           message: "Masa berlaku voucher sudah berakhir.",

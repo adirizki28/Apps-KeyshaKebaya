@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/auth/admin";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { validateImageUpload } from "@/lib/upload-validation";
 
 const BUCKET_NAME = process.env.SUPABASE_BANNER_BUCKET || "Banner";
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
@@ -20,37 +21,28 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!file.type.startsWith("image/")) {
-      return NextResponse.json(
-        { error: "Hanya file gambar yang diperbolehkan." },
-        { status: 400 }
-      );
+    const validation = validateImageUpload(file, MAX_FILE_SIZE_BYTES, "5 MB");
+    if (!validation.ok) {
+      return NextResponse.json({ error: validation.error }, { status: 400 });
     }
 
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      return NextResponse.json(
-        { error: "Ukuran gambar maksimal 5 MB." },
-        { status: 400 }
-      );
-    }
+    const safeBase =
+      file.name
+        .replace(/\.[^/.]+$/, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9-_]+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 40) || "banner";
 
-    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
-    const safeBase = file.name
-      .replace(/\.[^/.]+$/, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9-_]+/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 40) || "banner";
-
-    const fileName = `${safeBase}-${Date.now()}.${ext}`;
+    const fileName = `${safeBase}-${Date.now()}.${validation.extension}`;
     const bytes = new Uint8Array(await file.arrayBuffer());
 
     const admin = createAdminClient();
     const { error: uploadError } = await admin.storage
       .from(BUCKET_NAME)
       .upload(fileName, bytes, {
-        contentType: file.type,
+        contentType: validation.contentType,
         upsert: false,
       });
 

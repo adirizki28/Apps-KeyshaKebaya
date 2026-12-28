@@ -21,10 +21,17 @@ interface ParsedDescription {
   disclaimer: string | null;
 }
 
+const SKIPPED_SPEC_LABELS = new Set([
+  "ukuran",
+  "ukuran produk",
+  "ukuran kain",
+  "size",
+  "dimensi",
+]);
+
 function cleanMarkdown(raw: string): string {
   return raw
-    .replace(/\*{1,3}([^*]+)\*{1,3}/g, "$1")
-    .replace(/\*/g, "")
+    .replace(/\*{1,3}([^*\n]+?)\*{1,3}/g, "$1")
     .replace(/[ \t]+/g, " ")
     .trim();
 }
@@ -53,7 +60,7 @@ function parseDescription(rawDescription: string): ParsedDescription {
         const label = content.slice(0, colonIndex).trim();
         const value = content.slice(colonIndex + 1).trim();
         if (label && value) {
-          if (label.toLowerCase() === "ukuran") {
+          if (SKIPPED_SPEC_LABELS.has(label.toLowerCase())) {
             continue;
           }
           specs.push({ label, value });

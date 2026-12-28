@@ -54,49 +54,7 @@ export function UbahProfilClient() {
   const [activeSheet, setActiveSheet] = useState<EditableField | null>(null);
   const [draftValue, setDraftValue] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const [isSavingAll, setIsSavingAll] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
-
-  const handleSaveAll = async () => {
-    if (!profile || isSavingAll || isUploadingAvatar) return;
-
-    const trimmedName = (profile.full_name ?? "").trim();
-    if (!trimmedName) {
-      toast.error("Nama wajib diisi.");
-      return;
-    }
-
-    setIsSavingAll(true);
-    try {
-      const res = await fetch("/api/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          full_name: trimmedName,
-          phone: profile.phone?.trim() || null,
-          birth_date: profile.birth_date || null,
-          gender: profile.gender || null,
-        }),
-      });
-      const json = (await res.json()) as {
-        profile?: Profile;
-        error?: string;
-      };
-
-      if (!res.ok || !json.profile) {
-        toast.error(json.error ?? "Gagal menyimpan perubahan profil.");
-        return;
-      }
-
-      toast.success("Perubahan profil berhasil disimpan.");
-      router.replace("/akun");
-      router.refresh();
-    } catch {
-      toast.error("Terjadi kesalahan saat menyimpan perubahan.");
-    } finally {
-      setIsSavingAll(false);
-    }
-  };
 
   useEffect(() => {
     let active = true;
@@ -298,8 +256,8 @@ export function UbahProfilClient() {
           : "Jenis Kelamin";
 
   return (
-    <div className="mx-auto min-h-[100dvh] max-w-md bg-card pb-[calc(5.25rem+env(safe-area-inset-bottom))] text-foreground">
-      <Header variant="subpage" title="Ubah Profil" />
+    <div className="mx-auto min-h-[100dvh] max-w-md bg-card pb-8 text-foreground">
+      <Header variant="subpage" title="Ubah Profil" backHref="/akun" />
 
       {isLoading ? (
         <div className="flex flex-col items-center gap-6 px-4 pt-10">
@@ -453,29 +411,6 @@ export function UbahProfilClient() {
           </div>
         </div>
       )}
-
-      {/* Sticky Bottom Button: Simpan Perubahan */}
-      {!isLoading ? (
-        <div className="fixed right-0 bottom-0 left-0 z-40 border-t border-divider bg-card">
-          <div className="mx-auto max-w-md p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-            <button
-              type="button"
-              disabled={isSavingAll || isUploadingAvatar || isSaving}
-              onClick={() => void handleSaveAll()}
-              className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isSavingAll ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Menyimpan...</span>
-                </>
-              ) : (
-                "Simpan Perubahan"
-              )}
-            </button>
-          </div>
-        </div>
-      ) : null}
 
       {/* Bottom Sheet Editor per Field (sesuai Figma 157:8757) */}
       {activeSheet ? (

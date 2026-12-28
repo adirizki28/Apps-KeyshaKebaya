@@ -12,6 +12,9 @@ function toSlug(name: string): string {
 }
 
 export async function GET() {
+  const auth = await requireAdminApi();
+  if (!auth.ok) return auth.response;
+
   try {
     const admin = createAdminClient();
     const { data, error } = await admin
@@ -58,14 +61,13 @@ export async function POST(req: NextRequest) {
 
     const admin = createAdminClient();
 
-    // Cek duplikat berdasarkan slug atau nama (case-insensitive)
-    const { data: existing } = await admin
-      .from("categories")
-      .select("id")
-      .or(`slug.eq.${slug},name.ilike.${name}`)
-      .maybeSingle();
+    // Cek duplikat berdasarkan slug atau nama (case-insensitive) tanpa interpolasi .or()
+    const [bySlug, byName] = await Promise.all([
+      admin.from("categories").select("id").eq("slug", slug).maybeSingle(),
+      admin.from("categories").select("id").ilike("name", name).maybeSingle(),
+    ]);
 
-    if (existing) {
+    if (bySlug.data || byName.data) {
       return NextResponse.json(
         { error: "Kategori tersebut sudah ada." },
         { status: 400 }

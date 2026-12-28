@@ -31,6 +31,34 @@ const DEFAULT_ORIGIN_POSTAL_CODE = 43187;
 const DEFAULT_WEIGHT_GRAMS_PER_PANEL = 350;
 const BITESHIP_RATES_URL = "https://api.biteship.com/v1/rates/couriers";
 
+// Lightweight in-memory rate limit per IP (maks 30 request / 60 detik)
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_MAX_REQUESTS = 30;
+const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const entry = rateLimitMap.get(ip);
+
+  if (!entry || now > entry.resetAt) {
+    // Cleanup sederhana agar Map tidak tumbuh tanpa batas
+    if (rateLimitMap.size > 500) {
+      for (const [key, val] of rateLimitMap.entries()) {
+        if (now > val.resetAt) rateLimitMap.delete(key);
+      }
+    }
+    rateLimitMap.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return true;
+  }
+
+  if (entry.count >= RATE_LIMIT_MAX_REQUESTS) {
+    return false;
+  }
+
+  entry.count += 1;
+  return true;
+}
+
 function normalizeApiKey(raw: string): string {
   return raw.replace(/^Bearer\s+/i, "").trim();
 }
@@ -57,6 +85,7 @@ function formatEstimatedText(item: BiteshipPricingItem): string {
 
 function mapBiteshipPricing(pricing: BiteshipPricingItem[]): ShippingRateOption[] {
   return pricing
+    .filter((item) => Number.isFinite(Number(item.price)) && Number(item.price) > 0)
     .map((item) => ({
       courier_code: item.courier_code,
       courier_name: item.courier_name,
@@ -68,7 +97,7 @@ function mapBiteshipPricing(pricing: BiteshipPricingItem[]): ShippingRateOption[
         ? translateDuration(item.duration)
         : (item.shipment_duration_range ?? "-"),
       estimated_arrival_text: formatEstimatedText(item),
-      price: item.price,
+      price: Math.round(Number(item.price)),
     }))
     .sort((a, b) => a.price - b.price);
 }
@@ -102,6 +131,21 @@ function resolveFriendlyBiteshipError(
 export async function POST(req: NextRequest) {
   let originPostalCodeForLog = String(DEFAULT_ORIGIN_POSTAL_CODE);
   let destPostalCodeForLog = "";
+
+  const clientIp =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip")?.trim() ||
+    "unknown";
+
+  if (!checkRateLimit(clientIp)) {
+    return NextResponse.json(
+      {
+        error:
+          "Terlalu banyak permintaan cek ongkir. Silakan tunggu sebentar lalu coba lagi.",
+      },
+      { status: 429 }
+    );
+  }
 
   try {
     const rawApiKey = process.env.BITESHIP_API_KEY;
@@ -150,32 +194,75 @@ export async function POST(req: NextRequest) {
     originPostalCodeForLog = String(originPostalCode);
     const destinationPostalCode = Number(destRaw);
 
-    const normalizedItems: BiteshipRatesRequest["items"] =
-      Array.isArray(body.items) && body.items.length > 0
-        ? body.items.map((item) => ({
-            name: item.name?.trim() || "Kain Kebaya",
-            description: item.description?.trim() || "1 Panel (1,5x2,5m)",
-            value: Math.max(1000, Math.round(item.value ?? item.price ?? 190000)),
-            weight: Math.max(
-              100,
-              Math.round(
-                item.weight ?? item.weight_grams ?? DEFAULT_WEIGHT_GRAMS_PER_PANEL
-              )
-            ),
-            quantity: Math.max(1, Math.round(item.quantity ?? 1)),
-          }))
-        : [
-            {
-              name: "Kain Kebaya",
-              description: "1 Panel (1,5x2,5m)",
-              value: 190000,
-              weight: Math.max(
-                DEFAULT_WEIGHT_GRAMS_PER_PANEL,
-                Math.round(body.weight_grams ?? DEFAULT_WEIGHT_GRAMS_PER_PANEL)
-              ),
-              quantity: 1,
-            },
-          ];
+    let normalizedItems: BiteshipRatesRequest["items"];
+
+    if (Array.isArray(body.items) && body.items.length > 0) {
+      normalizedItems = [];
+      for (const item of body.items) {
+        const rawValue = item.value ?? item.price;
+        const valueNum = Number(rawValue);
+        if (rawValue !== undefined && (!Number.isFinite(valueNum) || valueNum <= 0)) {
+          return NextResponse.json(
+            { error: "Harga produk pada permintaan ongkir tidak valid." },
+            { status: 400 }
+          );
+        }
+
+        const rawWeight = item.weight ?? item.weight_grams;
+        const weightNum = Number(rawWeight);
+        if (rawWeight !== undefined && (!Number.isFinite(weightNum) || weightNum <= 0)) {
+          return NextResponse.json(
+            { error: "Berat produk pada permintaan ongkir tidak valid." },
+            { status: 400 }
+          );
+        }
+
+        const rawQty = item.quantity;
+        const qtyNum = Number(rawQty);
+        if (rawQty !== undefined && (!Number.isFinite(qtyNum) || qtyNum <= 0)) {
+          return NextResponse.json(
+            { error: "Jumlah produk pada permintaan ongkir tidak valid." },
+            { status: 400 }
+          );
+        }
+
+        normalizedItems.push({
+          name: item.name?.trim() || "Kain Kebaya",
+          description: item.description?.trim() || "1 Panel (1,5x2,5m)",
+          value: Math.round(rawValue !== undefined ? valueNum : 190000),
+          weight: Math.round(
+            rawWeight !== undefined ? weightNum : DEFAULT_WEIGHT_GRAMS_PER_PANEL
+          ),
+          quantity: Math.round(rawQty !== undefined ? qtyNum : 1),
+        });
+      }
+    } else {
+      const rawBodyWeight = body.weight_grams;
+      const bodyWeightNum = Number(rawBodyWeight);
+      if (
+        rawBodyWeight !== undefined &&
+        (!Number.isFinite(bodyWeightNum) || bodyWeightNum <= 0)
+      ) {
+        return NextResponse.json(
+          { error: "Berat paket pada permintaan ongkir tidak valid." },
+          { status: 400 }
+        );
+      }
+
+      normalizedItems = [
+        {
+          name: "Kain Kebaya",
+          description: "1 Panel (1,5x2,5m)",
+          value: 190000,
+          weight: Math.round(
+            rawBodyWeight !== undefined
+              ? bodyWeightNum
+              : DEFAULT_WEIGHT_GRAMS_PER_PANEL
+          ),
+          quantity: 1,
+        },
+      ];
+    }
 
     const payload: BiteshipRatesRequest = {
       origin_postal_code: originPostalCode,

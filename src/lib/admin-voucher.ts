@@ -57,10 +57,28 @@ export function normalizeVoucherRow(
   };
 }
 
+const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Mengubah timestamp/tanggal voucher ke epoch ms UTC secara konsisten.
+ * Format date-only `YYYY-MM-DD` dianggap berlaku sampai akhir hari WIB (`23:59:59.999+07:00`).
+ */
+export function parseVoucherExpiryTimestamp(expiresAt: string | null): number | null {
+  if (!expiresAt) return null;
+  const trimmed = expiresAt.trim();
+  if (!trimmed) return null;
+
+  const normalized = DATE_ONLY_REGEX.test(trimmed)
+    ? `${trimmed}T23:59:59.999+07:00`
+    : trimmed;
+
+  const time = new Date(normalized).getTime();
+  return Number.isNaN(time) ? null : time;
+}
+
 export function isVoucherExpired(expiresAt: string | null): boolean {
-  if (!expiresAt) return false;
-  const time = new Date(expiresAt).getTime();
-  if (Number.isNaN(time)) return false;
+  const time = parseVoucherExpiryTimestamp(expiresAt);
+  if (time === null) return false;
   return time < Date.now();
 }
 

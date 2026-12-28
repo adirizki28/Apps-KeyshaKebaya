@@ -73,7 +73,11 @@ const RETURN_STEPS = [
 export default function KetentuanReturPage() {
   return (
     <div className="mx-auto min-h-[100dvh] max-w-md bg-card pb-[calc(5.25rem+env(safe-area-inset-bottom))] text-foreground">
-      <Header variant="subpage" title="Syarat & Ketentuan Retur" />
+      <Header
+        variant="subpage"
+        title="Syarat & Ketentuan Retur"
+        backHref="/akun"
+      />
 
       <div className="flex flex-col gap-6 px-4 py-6">
         {/* Kategori yang BISA Diretur */}

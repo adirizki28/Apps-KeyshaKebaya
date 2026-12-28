@@ -43,6 +43,7 @@ export interface CustomerDemographics {
   malePercent: number;
   totalWithGender: number;
   totalWithBirthDate: number;
+  totalCompleteProfiles: number;
   ageBuckets: AgeBucketStat[];
 }
 
@@ -71,23 +72,31 @@ export function computeCustomerDemographics(
   const refDate = new Date(referenceNowMs);
   let femaleCount = 0;
   let maleCount = 0;
+  let bUnder18 = 0;
   let b18 = 0;
   let b25 = 0;
   let b35 = 0;
   let b45 = 0;
   let totalWithBirthDate = 0;
+  let totalCompleteProfiles = 0;
 
   for (const c of customers) {
+    const hasGender = c.gender === "female" || c.gender === "male";
     if (c.gender === "female") femaleCount += 1;
     else if (c.gender === "male") maleCount += 1;
 
     const age = calculateAgeYears(c.birth_date, refDate);
     if (age !== null) {
       totalWithBirthDate += 1;
-      if (age >= 18 && age <= 24) b18 += 1;
-      else if (age >= 25 && age <= 34) b25 += 1;
-      else if (age >= 35 && age <= 44) b35 += 1;
-      else if (age >= 45) b45 += 1;
+      if (age < 18) bUnder18 += 1;
+      else if (age <= 24) b18 += 1;
+      else if (age <= 34) b25 += 1;
+      else if (age <= 44) b35 += 1;
+      else b45 += 1;
+    }
+
+    if (hasGender && age !== null) {
+      totalCompleteProfiles += 1;
     }
   }
 
@@ -99,6 +108,16 @@ export function computeCustomerDemographics(
   const pct = (count: number) =>
     totalWithBirthDate > 0 ? Math.round((count / totalWithBirthDate) * 100) : 0;
 
+  const ageBuckets: AgeBucketStat[] = [
+    ...(bUnder18 > 0
+      ? [{ label: "< 18", count: bUnder18, percent: pct(bUnder18) }]
+      : []),
+    { label: "18–24", count: b18, percent: pct(b18) },
+    { label: "25–34", count: b25, percent: pct(b25) },
+    { label: "35–44", count: b35, percent: pct(b35) },
+    { label: "45+", count: b45, percent: pct(b45) },
+  ];
+
   return {
     femaleCount,
     maleCount,
@@ -106,12 +125,8 @@ export function computeCustomerDemographics(
     malePercent,
     totalWithGender,
     totalWithBirthDate,
-    ageBuckets: [
-      { label: "18–24", count: b18, percent: pct(b18) },
-      { label: "25–34", count: b25, percent: pct(b25) },
-      { label: "35–44", count: b35, percent: pct(b35) },
-      { label: "45+", count: b45, percent: pct(b45) },
-    ],
+    totalCompleteProfiles,
+    ageBuckets,
   };
 }
 
@@ -129,6 +144,8 @@ export interface CustomerProfileDetail {
   full_name: string;
   phone: string | null;
   avatar_url: string | null;
+  birth_date: string | null;
+  gender: ProfileGender | null;
   address: string | null;
   created_at: string;
   segment: CustomerSegment;

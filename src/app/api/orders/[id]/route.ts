@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { decrementVoucherUsedCount } from "@/lib/voucher-usage-server";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -181,29 +180,31 @@ export async function PATCH(
       );
     }
 
-    if (
-      existing.status !== "pending" &&
-      existing.status !== "paid" &&
-      existing.status !== "processing"
-    ) {
+    if (existing.status !== "pending") {
       return NextResponse.json(
-        { error: "Pesanan tidak dapat dibatalkan pada status saat ini." },
+        {
+          error:
+            "Pesanan hanya dapat dibatalkan saat masih menunggu pembayaran.",
+        },
         { status: 400 }
       );
     }
 
-    const wasCountedPaid =
-      existing.status === "paid" || existing.status === "processing";
+    const nowIso = new Date().toISOString();
 
-    let { error: updateError } = await admin
+    // Atomic conditional update: hanya batalkan jika status masih pending
+    let { data: cancelledOrder, error: updateError } = await admin
       .from("orders")
       .update({
         status: "cancelled",
         cancel_reason: cancelReason,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       })
       .eq("id", id)
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
 
     // Fallback aman apabila kolom cancel_reason belum ditambahkan di tabel orders
     if (
@@ -217,10 +218,14 @@ export async function PATCH(
         .from("orders")
         .update({
           status: "cancelled",
-          updated_at: new Date().toISOString(),
+          updated_at: nowIso,
         })
         .eq("id", id)
-        .eq("user_id", user.id);
+        .eq("user_id", user.id)
+        .eq("status", "pending")
+        .select("id")
+        .maybeSingle();
+      cancelledOrder = fallbackRes.data;
       updateError = fallbackRes.error;
     }
 
@@ -232,13 +237,18 @@ export async function PATCH(
       );
     }
 
-    // Kurangi used_count voucher (-1, minimal 0) jika pesanan sebelumnya sudah terhitung paid
-    if (wasCountedPaid && existing.voucher_code) {
-      await decrementVoucherUsedCount(
-        existing.voucher_code,
-        "PATCH /api/orders/[id]"
+    if (!cancelledOrder) {
+      return NextResponse.json(
+        {
+          error:
+            "Pesanan tidak dapat dibatalkan karena statusnya sudah berubah.",
+        },
+        { status: 409 }
       );
     }
+
+    // Catatan: used_count voucher hanya ditambahkan saat transisi pending -> paid,
+    // sehingga pembatalan pesanan pending tidak perlu mengurangi used_count.
 
     return NextResponse.json({
       status: "cancelled",

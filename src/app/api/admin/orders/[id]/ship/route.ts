@@ -67,6 +67,18 @@ export async function POST(
       );
     }
 
+    if (order.biteship_order_id || order.tracking_number) {
+      return NextResponse.json(
+        {
+          error:
+            "Pesanan ini sudah pernah request pickup atau sudah memiliki nomor resi.",
+          biteship_order_id: order.biteship_order_id ?? null,
+          tracking_number: order.tracking_number ?? null,
+        },
+        { status: 409 }
+      );
+    }
+
     const statusLower = String(order.status ?? "").toLowerCase();
     const canShip =
       statusLower === "paid" ||
