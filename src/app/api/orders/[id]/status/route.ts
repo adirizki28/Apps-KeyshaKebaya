@@ -67,10 +67,12 @@ export async function GET(
       return NextResponse.json({ status: order.status });
     }
 
-    const midtransBaseUrl =
-      process.env.MIDTRANS_IS_PRODUCTION === "true"
-        ? "https://api.midtrans.com/v2"
-        : "https://api.sandbox.midtrans.com/v2";
+    const isProduction =
+      String(process.env.MIDTRANS_IS_PRODUCTION ?? "").trim().toLowerCase() ===
+      "true";
+    const midtransBaseUrl = isProduction
+      ? "https://api.midtrans.com/v2"
+      : "https://api.sandbox.midtrans.com/v2";
     const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString("base64")}`;
     const res = await fetch(
       `${midtransBaseUrl}/${encodeURIComponent(refId)}/status`,

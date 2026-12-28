@@ -98,12 +98,6 @@ function buildMidtransPaymentPayload(
   }
 }
 
-const MIDTRANS_BASE_URL =
-  process.env.MIDTRANS_IS_PRODUCTION === "true"
-    ? "https://api.midtrans.com/v2"
-    : "https://api.sandbox.midtrans.com/v2";
-const MIDTRANS_CHARGE_URL = `${MIDTRANS_BASE_URL}/charge`;
-
 function generateOrderNumber(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -262,7 +256,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Charge ke Midtrans Core API Sandbox
+    // 3. Charge ke Midtrans Core API
+    const isProduction =
+      String(process.env.MIDTRANS_IS_PRODUCTION ?? "").trim().toLowerCase() ===
+      "true";
+    const midtransBaseUrl = isProduction
+      ? "https://api.midtrans.com/v2"
+      : "https://api.sandbox.midtrans.com/v2";
+    const midtransChargeUrl = `${midtransBaseUrl}/charge`;
+
     const paymentPayload = buildMidtransPaymentPayload(body.payment_method);
     const chargePayload: MidtransChargeRequest = {
       ...paymentPayload,
@@ -283,7 +285,7 @@ export async function POST(req: NextRequest) {
 
     const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString("base64")}`;
 
-    const midtransRes = await fetch(MIDTRANS_CHARGE_URL, {
+    const midtransRes = await fetch(midtransChargeUrl, {
       method: "POST",
       headers: {
         Accept: "application/json",
@@ -296,11 +298,17 @@ export async function POST(req: NextRequest) {
     const chargeData = (await midtransRes.json()) as MidtransChargeResponse;
 
     if (!midtransRes.ok || !chargeData.status_code?.startsWith("2")) {
+      console.error("[POST /api/orders/create] Midtrans gagal:", {
+        isProduction,
+        url: midtransChargeUrl,
+        httpStatus: midtransRes.status,
+        chargeData,
+      });
       return NextResponse.json(
         {
           error:
             chargeData.status_message ||
-            "Gagal membuat transaksi ke Midtrans Sandbox.",
+            "Gagal membuat transaksi ke Midtrans.",
           orderId: orderRow.id,
         },
         { status: 502 }
