@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sendPaymentSuccessEmail } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { incrementVoucherUsedCount } from "@/lib/voucher-usage-server";
 import type { OrderStatus } from "@/types/database";
 import type { MidtransChargeResponse } from "@/types/midtrans";
 
@@ -46,7 +47,7 @@ export async function GET(
     const { data: order, error } = await admin
       .from("orders")
       .select(
-        "id, order_number, midtrans_order_id, status, user_id, customer_name, customer_email, total_amount, payment_method"
+        "id, order_number, midtrans_order_id, status, user_id, customer_name, customer_email, total_amount, payment_method, voucher_code"
       )
       .eq("id", id)
       .eq("user_id", user.id)
@@ -95,7 +96,20 @@ export async function GET(
       }
       await admin.from("orders").update(updatePayload).eq("id", order.id);
 
+      const wasAlreadyPaid =
+        order.status === "paid" ||
+        order.status === "processing" ||
+        order.status === "shipped" ||
+        order.status === "delivered";
+
       if (nextStatus === "paid") {
+        if (!wasAlreadyPaid && order.voucher_code) {
+          await incrementVoucherUsedCount(
+            order.voucher_code,
+            "GET /api/orders/[id]/status"
+          );
+        }
+
         const recipient = order.customer_email || user.email;
         if (recipient) {
           try {

@@ -230,12 +230,14 @@ function SelectWrapper({
   );
 }
 
-function TambahAlamatForm() {
+function TambahAlamatForm({
+  editId,
+  safeNext,
+}: {
+  editId: string | null;
+  safeNext: string;
+}) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const editId = searchParams.get("id") ?? searchParams.get("edit");
-  const nextParam = searchParams.get("next") ?? "/checkout";
-  const safeNext = nextParam.startsWith("/") ? nextParam : "/checkout";
 
   const [recipientName, setRecipientName] = useState("");
   const [phone, setPhone] = useState("");
@@ -267,6 +269,25 @@ function TambahAlamatForm() {
 
   const isInitializingRef = useRef(Boolean(editId));
 
+  const resetForm = () => {
+    setRecipientName("");
+    setPhone("");
+    setProvinceId("");
+    setRegencyId("");
+    setDistrictId("");
+    setVillageId("");
+    setProvinceName("");
+    setCityName("");
+    setDistrictName("");
+    setVillageName("");
+    setRegencies([]);
+    setDistricts([]);
+    setVillages([]);
+    setPostalCode("");
+    setFullAddress("");
+    setLabel("Rumah");
+  };
+
   // 1. Auth check + muat data alamat & pre-fill wilayah berjenjang saat mode edit
   useEffect(() => {
     let active = true;
@@ -286,6 +307,7 @@ function TambahAlamatForm() {
 
       if (!editId) {
         isInitializingRef.current = false;
+        resetForm();
         return;
       }
 
@@ -386,6 +408,7 @@ function TambahAlamatForm() {
     void checkAuthAndLoad();
     return () => {
       active = false;
+      resetForm();
     };
   }, [editId, router, safeNext]);
 
@@ -612,6 +635,7 @@ function TambahAlamatForm() {
         }
 
         toast.success("Alamat berhasil diperbarui");
+        resetForm();
         if (typeof window !== "undefined" && window.history.length > 1) {
           router.back();
         } else {
@@ -649,6 +673,7 @@ function TambahAlamatForm() {
       }
 
       toast.success("Alamat berhasil disimpan");
+      resetForm();
       router.replace(safeNext);
     } catch {
       toast.error("Terjadi kesalahan saat menyimpan alamat.");
@@ -881,6 +906,26 @@ function TambahAlamatForm() {
   );
 }
 
+function TambahAlamatFormWrapper() {
+  const searchParams = useSearchParams();
+  const mode = searchParams.get("mode");
+  const editId =
+    mode === "new" ? null : (searchParams.get("id") ?? searchParams.get("edit"));
+  const nextParam = searchParams.get("next") ?? "/checkout";
+  const safeNext =
+    nextParam.startsWith("/") && !nextParam.startsWith("//")
+      ? nextParam
+      : "/checkout";
+
+  return (
+    <TambahAlamatForm
+      key={editId ? `edit-${editId}` : "new"}
+      editId={editId}
+      safeNext={safeNext}
+    />
+  );
+}
+
 export default function TambahAlamatPage() {
   return (
     <Suspense
@@ -893,7 +938,7 @@ export default function TambahAlamatPage() {
         </div>
       }
     >
-      <TambahAlamatForm />
+      <TambahAlamatFormWrapper />
     </Suspense>
   );
 }

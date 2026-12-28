@@ -31,7 +31,7 @@ export function Header({
       onSearchClick();
       return;
     }
-    router.push("/");
+    router.push("/search");
   };
 
   return (

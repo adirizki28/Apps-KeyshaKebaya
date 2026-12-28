@@ -30,6 +30,33 @@ export function AdminOrderDetailClient({
   const [order, setOrder] = useState<AdminOrderWithItems>(initialOrder);
   const [breakdownOpen, setBreakdownOpen] = useState(true);
   const [isCallingCourier, setIsCallingCourier] = useState(false);
+  const [isCompleting, setIsCompleting] = useState(false);
+
+  const handleMarkCompleted = async () => {
+    if (isCompleting) return;
+    setIsCompleting(true);
+    try {
+      const res = await fetch(`/api/admin/orders/${order.id}/complete`, {
+        method: "POST",
+      });
+      const data = (await res.json()) as { status?: OrderStatus; error?: string };
+
+      if (!res.ok) {
+        toast.error(data.error ?? "Gagal menandai pesanan selesai.");
+        return;
+      }
+
+      setOrder((prev) => ({
+        ...prev,
+        status: "delivered",
+      }));
+      toast.success("Pesanan berhasil ditandai selesai.");
+    } catch {
+      toast.error("Tidak dapat terhubung ke server.");
+    } finally {
+      setIsCompleting(false);
+    }
+  };
 
   const handleCopy = async (text: string, label: string) => {
     try {
@@ -92,10 +119,55 @@ export function AdminOrderDetailClient({
       }
     : getOrderStatusMeta(order.status as OrderStatus);
 
+  const isDelivered = s === "delivered";
+  const hasBiteshipOrder = Boolean(order.biteship_order_id);
+  const rawShippingStatus = String(
+    (order as unknown as { shipping_status?: string | null }).shipping_status ??
+      ""
+  ).toLowerCase();
+  const isPickedUp =
+    rawShippingStatus === "picked" ||
+    rawShippingStatus === "picking_up" ||
+    rawShippingStatus === "dropping_off" ||
+    rawShippingStatus === "in_transit" ||
+    rawShippingStatus === "delivered";
+
   const { courierLabel, serviceLabel } = formatCourierLabel(
     order.shipping_courier,
     order.shipping_service
   );
+
+  const pickupRequestedAt = order.updated_at || order.created_at;
+
+  const shippingBanner = isDelivered
+    ? {
+        title: "Pesanan Selesai — Paket Diterima Pembeli",
+        subtitle: `Paket telah diterima pelanggan melalui ${courierLabel || "kurir"}.`,
+        className: "border-status-success-text/20 bg-status-success-bg text-status-success-text",
+        showPickupTime: hasBiteshipOrder,
+      }
+    : hasTracking && hasBiteshipOrder && !isPickedUp
+      ? {
+          title: "Sudah Request Pickup — Menunggu Kurir",
+          subtitle: `Menunggu penjemputan kurir ${courierLabel || "J&T Express"}.`,
+          className: "border-status-success-text/20 bg-status-success-bg text-status-success-text",
+          showPickupTime: true,
+        }
+      : hasTracking
+        ? {
+            title: "Paket Sudah Dijemput Kurir",
+            subtitle: `Paket sedang dalam proses pengiriman bersama ${courierLabel || "kurir"}.`,
+            className: "border-status-info-text/20 bg-status-info-bg text-status-info-text",
+            showPickupTime: hasBiteshipOrder,
+          }
+        : isNeedPacking
+          ? {
+              title: "Menunggu Diproses / Belum Panggil Kurir",
+              subtitle:
+                "Pesanan sudah dibayar. Tekan tombol \"Panggil Kurir (Request Pickup)\" di bawah untuk menerbitkan resi.",
+              className: "border-status-warning-text/20 bg-status-warning-bg text-status-warning-text",
+            }
+          : null;
 
   const fullAddress = [
     order.shipping_address,
@@ -144,6 +216,50 @@ export function AdminOrderDetailClient({
           </button>
         </div>
       </section>
+
+      {/* Status Pengiriman / Pickup */}
+      {shippingBanner ? (
+        <section
+          className={cn(
+            "flex flex-col gap-2 border p-3.5",
+            shippingBanner.className
+          )}
+        >
+          <div className="flex items-start gap-2.5">
+            <Truck className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="text-caption font-medium opacity-80">
+                Status Pengiriman
+              </p>
+              <p className="text-h3 font-semibold leading-snug">
+                {shippingBanner.title}
+              </p>
+              <p className="text-caption leading-relaxed opacity-90">
+                {shippingBanner.subtitle}
+              </p>
+            </div>
+          </div>
+
+          {shippingBanner.showPickupTime ? (
+            <div className="flex flex-col gap-1 border-t border-current/15 pt-2 text-caption">
+              <div className="flex items-center justify-between gap-2">
+                <span className="opacity-80">Waktu Request Pickup</span>
+                <span className="font-medium tabular-nums">
+                  {formatDateTimeWIB(pickupRequestedAt)}
+                </span>
+              </div>
+              {order.tracking_number ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="opacity-80">Nomor Resi</span>
+                  <span className="font-mono font-semibold">
+                    {order.tracking_number}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {/* Informasi Pengiriman */}
       <section className="flex flex-col gap-3 border-b border-divider pb-5">
@@ -334,13 +450,33 @@ export function AdminOrderDetailClient({
                   </button>
                 </div>
 
-                <Link
-                  href={`/admin/pesanan/${order.id}/label`}
-                  className="flex h-11 w-full items-center justify-center gap-2 bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
-                >
-                  <Printer className="h-4 w-4" strokeWidth={1.5} />
-                  <span>Cetak Resi</span>
-                </Link>
+                {!isDelivered ? (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Link
+                      href={`/admin/pesanan/${order.id}/label`}
+                      className="flex h-11 items-center justify-center gap-2 bg-primary px-3 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
+                    >
+                      <Printer className="h-4 w-4" strokeWidth={1.5} />
+                      <span>Cetak Resi</span>
+                    </Link>
+
+                    <button
+                      type="button"
+                      disabled={isCompleting}
+                      onClick={() => void handleMarkCompleted()}
+                      className="flex h-11 cursor-pointer items-center justify-center gap-1.5 border border-border bg-card px-3 text-base font-normal text-primary transition-colors hover:border-primary hover:bg-secondary disabled:opacity-60"
+                    >
+                      {isCompleting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : null}
+                      <span>Tandai Selesai</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="border border-status-success-text/20 bg-status-success-bg px-4 py-2.5 text-center text-caption font-medium text-status-success-text">
+                    Pesanan telah selesai &amp; diterima pembeli.
+                  </div>
+                )}
               </div>
             ) : isNeedPacking ? (
               <div className="flex flex-col gap-2">
@@ -358,7 +494,7 @@ export function AdminOrderDetailClient({
                   <span>
                     {isCallingCourier
                       ? "Memproses Resi & Pickup..."
-                      : "Buat Resi & Atur Pickup"}
+                      : "Panggil Kurir (Request Pickup)"}
                   </span>
                 </button>
                 <p className="text-center text-caption text-muted-foreground">

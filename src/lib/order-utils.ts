@@ -143,3 +143,79 @@ export function formatCourierLabel(
 
   return { courierLabel, serviceLabel };
 }
+
+export const ORDER_COMPLETED_TIMELINE_NOTE =
+  "Pesanan telah diterima oleh pembeli. Terima kasih telah berbelanja di Keysha Kebaya.";
+
+export function translateTrackingNote(
+  rawStatus?: string | null,
+  rawNote?: string | null
+): string {
+  const status = (rawStatus ?? "").trim().toLowerCase();
+  const note = (rawNote ?? "").trim();
+  const noteLower = note.toLowerCase();
+
+  if (
+    status === "delivered" ||
+    noteLower.includes("delivered") ||
+    noteLower.includes("telah diterima oleh pembeli")
+  ) {
+    if (noteLower.includes("telah diterima oleh pembeli")) {
+      return note;
+    }
+    return "Paket telah tiba di alamat tujuan.";
+  }
+
+  if (
+    status === "dropping_off" ||
+    status === "in_transit" ||
+    noteLower.includes("dropping off") ||
+    noteLower.includes("on delivery") ||
+    noteLower.includes("out for delivery")
+  ) {
+    return "Paket sedang dalam perjalanan menuju alamat tujuan.";
+  }
+
+  if (
+    status === "picked" ||
+    noteLower.includes("has been picked") ||
+    noteLower.includes("picked up")
+  ) {
+    return "Paket telah dijemput oleh kurir.";
+  }
+
+  if (
+    status === "picking_up" ||
+    noteLower.includes("picking up") ||
+    noteLower.includes("heading to pickup")
+  ) {
+    return "Kurir sedang menuju lokasi penjemputan paket.";
+  }
+
+  if (status === "allocated" || noteLower.includes("allocated")) {
+    return "Kurir telah dialokasikan untuk menjemput paket.";
+  }
+
+  if (
+    status === "confirmed" ||
+    noteLower.includes("courier order is confirmed") ||
+    noteLower.includes("order is confirmed") ||
+    noteLower.includes("pickup number")
+  ) {
+    return "Pesanan pengiriman dikonfirmasi. Menunggu penjemputan kurir.";
+  }
+
+  if (status === "on_hold") {
+    return "Pengiriman sedang ditahan sementara oleh kurir.";
+  }
+
+  if (status === "cancelled" || status === "rejected") {
+    return "Pengiriman dibatalkan.";
+  }
+
+  if (status === "returned") {
+    return "Paket sedang dikembalikan ke pengirim.";
+  }
+
+  return note || "Pembaruan status pengiriman dari kurir.";
+}

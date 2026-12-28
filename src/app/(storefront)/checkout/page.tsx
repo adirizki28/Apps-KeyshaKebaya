@@ -16,6 +16,7 @@ import {
 import { CheckoutShipping } from "@/components/storefront/CheckoutShipping";
 import { CheckoutVoucher } from "@/components/storefront/CheckoutVoucher";
 import { Header } from "@/components/storefront/Header";
+import { calculateVoucherDiscount } from "@/lib/admin-voucher";
 import { createClient } from "@/lib/supabase/client";
 import { formatRupiah } from "@/lib/utils";
 import type { Address, Voucher } from "@/types/database";
@@ -119,25 +120,19 @@ function CheckoutContent() {
     setSelectedShipping(null);
   }, [address?.postal_code]);
 
-  // Hitung ulang diskon jika subtotal berubah
+  // Hitung ulang diskon jika subtotal berubah (aman dari NaN)
   const effectiveDiscount = useMemo(() => {
     if (!appliedVoucher) return 0;
-    if (subtotal < appliedVoucher.min_purchase) return 0;
-
-    let calc =
-      appliedVoucher.discount_type === "percentage"
-        ? Math.round((subtotal * appliedVoucher.discount_value) / 100)
-        : appliedVoucher.discount_value;
-
-    if (appliedVoucher.max_discount !== null) {
-      calc = Math.min(calc, appliedVoucher.max_discount);
-    }
-
-    return Math.min(calc, subtotal);
+    return calculateVoucherDiscount(
+      appliedVoucher as unknown as Record<string, unknown>,
+      subtotal
+    );
   }, [appliedVoucher, subtotal]);
 
-  const shippingCost = selectedShipping?.price ?? 0;
-  const total = Math.max(0, subtotal + shippingCost - effectiveDiscount);
+  const shippingCost = Number.isFinite(selectedShipping?.price)
+    ? (selectedShipping?.price ?? 0)
+    : 0;
+  const total = Math.max(0, subtotal - effectiveDiscount + shippingCost);
 
   const canPay =
     !isSubmitting &&

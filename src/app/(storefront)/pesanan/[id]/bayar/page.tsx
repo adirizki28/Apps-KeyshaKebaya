@@ -12,6 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
+import { CancelOrderDialog } from "@/components/storefront/CancelOrderDialog";
 import { Header } from "@/components/storefront/Header";
 import { PAYMENT_METHOD_LABELS } from "@/components/storefront/CheckoutPayment";
 import {
@@ -73,6 +74,7 @@ function BayarPesananContent({
   const [isLoading, setIsLoading] = useState(true);
   const [isChecking, setIsChecking] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loadOrder = useCallback(async () => {
@@ -310,9 +312,25 @@ function BayarPesananContent({
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-2.5 bg-accent px-4 py-3 text-primary-foreground">
-              <History className="h-5 w-5 shrink-0" strokeWidth={1.75} />
-              <span className="text-h3 font-normal">Menunggu Pembayaran</span>
+            <div className="flex items-center justify-between gap-2 bg-accent px-4 py-3 text-primary-foreground">
+              <div className="flex items-center gap-2.5">
+                <History className="h-5 w-5 shrink-0" strokeWidth={1.75} />
+                <span className="text-h3 font-normal">Menunggu Pembayaran</span>
+              </div>
+              <button
+                type="button"
+                disabled={isChecking}
+                onClick={() => void handleCheckStatus()}
+                aria-label="Cek status pembayaran"
+                className="flex h-8 shrink-0 cursor-pointer items-center gap-1 border border-primary-foreground/30 bg-primary-foreground/10 px-2.5 text-caption font-medium text-primary-foreground transition-opacity hover:opacity-85 disabled:opacity-60"
+              >
+                {isChecking ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                )}
+                <span>{isChecking ? "Cek..." : "Refresh"}</span>
+              </button>
             </div>
           )}
 
@@ -511,34 +529,41 @@ function BayarPesananContent({
           <div
             className={
               isPending
-                ? "mx-auto grid max-w-md grid-cols-2 gap-3 p-4"
-                : "mx-auto max-w-md p-4"
+                ? "mx-auto grid max-w-md grid-cols-2 gap-3 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+                : "mx-auto max-w-md p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
             }
           >
             {isPending ? (
               <button
                 type="button"
-                disabled={isChecking}
-                onClick={() => void handleCheckStatus()}
-                className="flex h-11 cursor-pointer items-center justify-center gap-1.5 bg-primary px-3 text-base font-normal whitespace-nowrap text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+                onClick={() => setCancelOpen(true)}
+                className="flex h-11 cursor-pointer items-center justify-center border border-status-action-text/30 bg-card px-3 text-base font-normal whitespace-nowrap text-status-action-text transition-colors hover:bg-status-action-bg"
               >
-                {isChecking ? (
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-                )}
-                <span>{isChecking ? "Mengecek..." : "Cek Status"}</span>
+                Batalkan Pesanan
               </button>
             ) : null}
 
             <Link
               href={`/pesanan/${order.id}`}
-              className="flex h-11 items-center justify-center border border-border bg-card px-3 text-base font-normal whitespace-nowrap text-primary transition-colors hover:bg-secondary"
+              className="flex h-11 items-center justify-center bg-primary px-3 text-base font-normal whitespace-nowrap text-primary-foreground transition-opacity hover:opacity-90"
             >
               Lihat Detail Pesanan
             </Link>
           </div>
         </div>
+      ) : null}
+
+      {/* Modal Konfirmasi Pembatalan + Pilihan Alasan */}
+      {order ? (
+        <CancelOrderDialog
+          open={cancelOpen}
+          onOpenChange={setCancelOpen}
+          orderId={order.id}
+          onCancelled={() => {
+            setOrder((prev) => (prev ? { ...prev, status: "cancelled" } : prev));
+            router.replace(`/pesanan/${order.id}`);
+          }}
+        />
       ) : null}
 
       {/* Pop-up Pembayaran Berhasil */}

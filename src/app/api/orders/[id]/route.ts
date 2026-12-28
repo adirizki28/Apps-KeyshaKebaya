@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { decrementVoucherUsedCount } from "@/lib/voucher-usage-server";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -103,7 +104,59 @@ export async function PATCH(
       );
     }
 
-    const body = (await req.json()) as { action?: string };
+    const body = (await req.json()) as {
+      action?: string;
+      cancel_reason?: string | null;
+    };
+
+    if (body.action === "complete") {
+      const admin = createAdminClient();
+      const { data: existing, error: fetchError } = await admin
+        .from("orders")
+        .select("id, status")
+        .eq("id", id)
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (fetchError || !existing) {
+        return NextResponse.json(
+          { error: fetchError?.message ?? "Pesanan tidak ditemukan." },
+          { status: 404 }
+        );
+      }
+
+      if (existing.status === "delivered") {
+        return NextResponse.json({ status: "delivered" });
+      }
+
+      if (existing.status !== "shipped") {
+        return NextResponse.json(
+          { error: "Pesanan belum dapat dikonfirmasi diterima." },
+          { status: 400 }
+        );
+      }
+
+      const { error: completeError } = await admin
+        .from("orders")
+        .update({
+          status: "delivered",
+          shipping_status: "delivered",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id)
+        .eq("user_id", user.id);
+
+      if (completeError) {
+        console.error("[PATCH /api/orders/[id]] Complete error:", completeError);
+        return NextResponse.json(
+          { error: `Gagal mengonfirmasi pesanan: ${completeError.message}` },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({ status: "delivered" });
+    }
+
     if (body.action !== "cancel") {
       return NextResponse.json(
         { error: "Aksi tidak valid." },
@@ -111,10 +164,12 @@ export async function PATCH(
       );
     }
 
+    const cancelReason = String(body.cancel_reason ?? "").trim() || null;
+
     const admin = createAdminClient();
     const { data: existing, error: fetchError } = await admin
       .from("orders")
-      .select("id, status")
+      .select("id, status, voucher_code")
       .eq("id", id)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -137,14 +192,37 @@ export async function PATCH(
       );
     }
 
-    const { error: updateError } = await admin
+    const wasCountedPaid =
+      existing.status === "paid" || existing.status === "processing";
+
+    let { error: updateError } = await admin
       .from("orders")
       .update({
         status: "cancelled",
+        cancel_reason: cancelReason,
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
       .eq("user_id", user.id);
+
+    // Fallback aman apabila kolom cancel_reason belum ditambahkan di tabel orders
+    if (
+      updateError &&
+      (updateError.code === "PGRST204" || updateError.code === "42703")
+    ) {
+      console.error(
+        "[PATCH /api/orders/[id]] Kolom cancel_reason belum ada di orders, melanjutkan update status tanpa cancel_reason."
+      );
+      const fallbackRes = await admin
+        .from("orders")
+        .update({
+          status: "cancelled",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id)
+        .eq("user_id", user.id);
+      updateError = fallbackRes.error;
+    }
 
     if (updateError) {
       console.error("[PATCH /api/orders/[id]] Update error:", updateError);
@@ -154,7 +232,18 @@ export async function PATCH(
       );
     }
 
-    return NextResponse.json({ status: "cancelled" });
+    // Kurangi used_count voucher (-1, minimal 0) jika pesanan sebelumnya sudah terhitung paid
+    if (wasCountedPaid && existing.voucher_code) {
+      await decrementVoucherUsedCount(
+        existing.voucher_code,
+        "PATCH /api/orders/[id]"
+      );
+    }
+
+    return NextResponse.json({
+      status: "cancelled",
+      cancel_reason: cancelReason,
+    });
   } catch (err) {
     console.error("[PATCH /api/orders/[id]] Unexpected error:", err);
     return NextResponse.json(

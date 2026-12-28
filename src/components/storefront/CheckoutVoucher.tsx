@@ -3,6 +3,10 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import {
+  calculateVoucherDiscount,
+  getVoucherQuota,
+} from "@/lib/admin-voucher";
 import { createClient } from "@/lib/supabase/client";
 import { formatRupiah } from "@/lib/utils";
 import type { Voucher } from "@/types/database";
@@ -56,6 +60,7 @@ export function CheckoutVoucher({
         return;
       }
 
+      const rawVoucher = data as Record<string, unknown>;
       const voucher = data as Voucher;
       const now = Date.now();
 
@@ -75,10 +80,9 @@ export function CheckoutVoucher({
         return;
       }
 
-      if (
-        voucher.usage_limit !== null &&
-        voucher.used_count >= voucher.usage_limit
-      ) {
+      const quota = getVoucherQuota(rawVoucher);
+      const usedCount = Number(rawVoucher.used_count ?? 0);
+      if (quota !== null && Number.isFinite(usedCount) && usedCount >= quota) {
         setFeedback({
           type: "error",
           message: "Kuota penggunaan voucher sudah habis.",
@@ -86,24 +90,27 @@ export function CheckoutVoucher({
         return;
       }
 
-      if (subtotal < voucher.min_purchase) {
+      const minPurchase = Number(rawVoucher.min_purchase ?? 0);
+      if (
+        Number.isFinite(minPurchase) &&
+        minPurchase > 0 &&
+        subtotal < minPurchase
+      ) {
         setFeedback({
           type: "error",
-          message: `Minimal belanja ${formatRupiah(voucher.min_purchase)} untuk memakai voucher ini.`,
+          message: `Minimal belanja ${formatRupiah(minPurchase)} untuk memakai voucher ini.`,
         });
         return;
       }
 
-      let calculatedDiscount =
-        voucher.discount_type === "percentage"
-          ? Math.round((subtotal * voucher.discount_value) / 100)
-          : voucher.discount_value;
-
-      if (voucher.max_discount !== null) {
-        calculatedDiscount = Math.min(calculatedDiscount, voucher.max_discount);
+      const calculatedDiscount = calculateVoucherDiscount(rawVoucher, subtotal);
+      if (calculatedDiscount <= 0) {
+        setFeedback({
+          type: "error",
+          message: "Voucher ini tidak dapat memberikan potongan untuk pesanan Anda.",
+        });
+        return;
       }
-
-      calculatedDiscount = Math.min(calculatedDiscount, subtotal);
 
       onApply(voucher, calculatedDiscount);
       setFeedback({

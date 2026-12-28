@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { translateTrackingNote } from "@/lib/order-utils";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -108,13 +109,20 @@ export async function GET(
       });
     }
 
+    const translatedHistory = Array.isArray(data.history)
+      ? data.history.map((item) => ({
+          ...item,
+          note: translateTrackingNote(item.status, item.note),
+        }))
+      : [];
+
     return NextResponse.json({
       success: true,
       has_tracking: true,
       waybill_id: waybillId,
       courier_code: courierCode,
       status: data.status ?? order.status,
-      history: Array.isArray(data.history) ? data.history : [],
+      history: translatedHistory,
     });
   } catch (err) {
     console.error("[GET /api/shipping/tracking/[orderId]] Unexpected error:", err);

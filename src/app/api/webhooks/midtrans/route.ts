@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { sendPaymentSuccessEmail } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { incrementVoucherUsedCount } from "@/lib/voucher-usage-server";
 import type { OrderStatus } from "@/types/database";
 import type { MidtransWebhookPayload } from "@/types/midtrans";
 
@@ -96,6 +97,20 @@ export async function POST(req: NextRequest) {
     }
 
     const admin = createAdminClient();
+
+    // Cek status pesanan sebelumnya agar penambahan used_count voucher bersifat idempotent
+    const { data: existingOrder } = await admin
+      .from("orders")
+      .select("id, status, voucher_code")
+      .or(`midtrans_order_id.eq.${order_id},order_number.eq.${order_id}`)
+      .maybeSingle();
+
+    const wasAlreadyPaid =
+      existingOrder?.status === "paid" ||
+      existingOrder?.status === "processing" ||
+      existingOrder?.status === "shipped" ||
+      existingOrder?.status === "delivered";
+
     const updateData: Record<string, unknown> = {
       status: mappedStatus,
       midtrans_transaction_id: transaction_id ?? undefined,
@@ -111,7 +126,7 @@ export async function POST(req: NextRequest) {
       .update(updateData)
       .or(`midtrans_order_id.eq.${order_id},order_number.eq.${order_id}`)
       .select(
-        "id, order_number, customer_name, customer_email, total_amount, payment_method"
+        "id, order_number, customer_name, customer_email, total_amount, payment_method, voucher_code"
       )
       .maybeSingle();
 
@@ -119,6 +134,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: `Gagal memperbarui status pesanan: ${error.message}` },
         { status: 500 }
+      );
+    }
+
+    // Increment used_count voucher +1 saat pesanan pertama kali berubah menjadi paid
+    const voucherCode =
+      updatedOrder?.voucher_code ?? existingOrder?.voucher_code ?? null;
+
+    if (mappedStatus === "paid" && !wasAlreadyPaid && voucherCode) {
+      await incrementVoucherUsedCount(
+        voucherCode,
+        "POST /api/webhooks/midtrans"
       );
     }
 

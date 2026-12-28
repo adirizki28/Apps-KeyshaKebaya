@@ -227,7 +227,7 @@ function PilihAlamatContent() {
       <div className="fixed right-0 bottom-0 left-0 z-40 border-t border-divider bg-card">
         <div className="mx-auto max-w-md p-4">
           <Link
-            href="/checkout/alamat/tambah"
+            href="/checkout/alamat/tambah?mode=new"
             className="flex h-11 w-full items-center justify-center bg-primary px-5 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
           >
             Tambah Alamat Baru

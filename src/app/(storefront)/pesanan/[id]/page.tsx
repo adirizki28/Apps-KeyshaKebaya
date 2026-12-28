@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { TrackingHistoryItem } from "@/app/api/shipping/tracking/[orderId]/route";
+import { CancelOrderDialog } from "@/components/storefront/CancelOrderDialog";
 import { Header } from "@/components/storefront/Header";
 import { PAYMENT_METHOD_LABELS } from "@/components/storefront/CheckoutPayment";
 import {
@@ -23,10 +24,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  ORDER_COMPLETED_TIMELINE_NOTE,
   buildWhatsAppUrl,
   formatCourierLabel,
   formatDateTimeWIB,
   getOrderStatusMeta,
+  translateTrackingNote,
 } from "@/lib/order-utils";
 import { cn, formatRupiah } from "@/lib/utils";
 import type { Order, OrderItem } from "@/types/database";
@@ -69,6 +72,8 @@ function DetailPesananContent({
   const [isLoading, setIsLoading] = useState(true);
   const [breakdownOpen, setBreakdownOpen] = useState(true);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [confirmReceiveOpen, setConfirmReceiveOpen] = useState(false);
+  const [isConfirmingReceive, setIsConfirmingReceive] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [trackingHistory, setTrackingHistory] = useState<TrackingHistoryItem[]>(
     []
@@ -203,6 +208,35 @@ function DetailPesananContent({
       String(order.status).toLowerCase()
     );
 
+  const isShipped = order !== null && order.status === "shipped";
+  const isDelivered = order !== null && order.status === "delivered";
+
+  const handleConfirmReceived = async () => {
+    if (!order || isConfirmingReceive) return;
+    setIsConfirmingReceive(true);
+    try {
+      const res = await fetch(`/api/orders/${order.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "complete" }),
+      });
+      const data = (await res.json()) as { status?: string; error?: string };
+
+      if (!res.ok) {
+        toast.error(data.error ?? "Gagal mengonfirmasi pesanan diterima.");
+        return;
+      }
+
+      setOrder((prev) => (prev ? { ...prev, status: "delivered" } : prev));
+      setConfirmReceiveOpen(false);
+      toast.success("Terima kasih! Pesanan telah selesai.");
+    } catch {
+      toast.error("Tidak dapat terhubung ke server.");
+    } finally {
+      setIsConfirmingReceive(false);
+    }
+  };
+
   const canCancel =
     order !== null &&
     (isPending || order.status === "paid" || order.status === "processing");
@@ -306,7 +340,8 @@ function DetailPesananContent({
                               : "border-border bg-card text-placeholder"
                           )}
                         >
-                          {isCompleted ? (
+                          {isCompleted ||
+                          (isCurrent && order.status === "delivered") ? (
                             <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
                           ) : (
                             index + 1
@@ -424,41 +459,64 @@ function DetailPesananContent({
                       <div className="h-4 w-2/3 animate-pulse bg-muted" />
                       <div className="h-4 w-1/2 animate-pulse bg-muted" />
                     </div>
-                  ) : trackingHistory.length > 0 ? (
-                    <ol className="flex flex-col gap-3 border-l border-divider pl-4">
-                      {trackingHistory.map((item, idx) => (
-                        <li
-                          key={`${item.updated_at}-${idx}`}
-                          className="relative flex flex-col gap-0.5 text-caption"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              "absolute top-1 -left-[21px] size-2.5",
-                              idx === 0 ? "bg-primary" : "bg-border"
-                            )}
-                          />
-                          <span
-                            className={
-                              idx === 0
-                                ? "font-medium text-primary"
-                                : "text-muted-foreground"
-                            }
+                  ) : (() => {
+                    const displayHistory: TrackingHistoryItem[] = [
+                      ...(order.status === "delivered"
+                        ? [
+                            {
+                              note: ORDER_COMPLETED_TIMELINE_NOTE,
+                              updated_at:
+                                order.updated_at || order.created_at,
+                              status: "delivered",
+                            },
+                          ]
+                        : []),
+                      ...trackingHistory.map((item) => ({
+                        ...item,
+                        note: translateTrackingNote(item.status, item.note),
+                      })),
+                    ];
+
+                    if (displayHistory.length === 0) {
+                      return (
+                        <p className="text-caption text-muted-foreground">
+                          {trackingMessage ??
+                            "Riwayat pelacakan belum tersedia. Silakan cek kembali secara berkala."}
+                        </p>
+                      );
+                    }
+
+                    return (
+                      <ol className="flex flex-col gap-3 border-l border-divider pl-4">
+                        {displayHistory.map((item, idx) => (
+                          <li
+                            key={`${item.updated_at}-${idx}`}
+                            className="relative flex flex-col gap-0.5 text-caption"
                           >
-                            {item.note}
-                          </span>
-                          <span className="text-placeholder">
-                            {formatDateTimeWIB(item.updated_at)}
-                          </span>
-                        </li>
-                      ))}
-                    </ol>
-                  ) : (
-                    <p className="text-caption text-muted-foreground">
-                      {trackingMessage ??
-                        "Riwayat pelacakan belum tersedia. Silakan cek kembali secara berkala."}
-                    </p>
-                  )}
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "absolute top-1 -left-[21px] size-2.5",
+                                idx === 0 ? "bg-primary" : "bg-border"
+                              )}
+                            />
+                            <span
+                              className={
+                                idx === 0
+                                  ? "font-medium text-primary"
+                                  : "text-muted-foreground"
+                              }
+                            >
+                              {item.note}
+                            </span>
+                            <span className="text-placeholder">
+                              {formatDateTimeWIB(item.updated_at)}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    );
+                  })()}
                 </div>
               ) : order.status === "paid" || order.status === "processing" ? (
                 <p className="pt-1 text-caption text-muted-foreground">
@@ -589,84 +647,166 @@ function DetailPesananContent({
       {/* Sticky Bottom Bar */}
       {order ? (
         <div className="fixed right-0 bottom-0 left-0 z-40 border-t border-divider bg-card">
-          <div className="mx-auto grid max-w-md grid-cols-2 gap-3 p-4">
-            <button
-              type="button"
-              disabled={!canCancel}
-              onClick={() => setCancelOpen(true)}
-              className="flex h-11 cursor-pointer items-center justify-center bg-transparent px-4 text-base font-normal text-primary transition-opacity hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Batalkan Pesanan
-            </button>
+          {isPending ? (
+            <div className="mx-auto grid max-w-md grid-cols-2 gap-3 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                disabled={!canCancel}
+                onClick={() => setCancelOpen(true)}
+                className="flex h-11 cursor-pointer items-center justify-center bg-transparent px-4 text-base font-normal text-primary transition-opacity hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Batalkan Pesanan
+              </button>
 
-            {isPending ? (
               <Link
                 href={`/pesanan/${order.id}/bayar`}
                 className="flex h-11 items-center justify-center bg-primary px-4 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
               >
                 Bayar Sekarang
               </Link>
-            ) : adminWaUrl ? (
-              <a
-                href={adminWaUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex h-11 items-center justify-center gap-2 border border-accent bg-card px-4 text-base font-normal text-accent transition-colors hover:bg-background"
-              >
-                <Headset className="h-4 w-4" strokeWidth={1.5} />
-                <span>Hubungi Admin</span>
-              </a>
-            ) : (
+            </div>
+          ) : isShipped ? (
+            <div className="mx-auto grid max-w-md grid-cols-2 gap-3 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              {adminWaUrl ? (
+                <a
+                  href={adminWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-11 items-center justify-center gap-1.5 border border-accent bg-card px-3 text-base font-normal text-accent transition-colors hover:bg-background"
+                >
+                  <Headset className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                  <span>Hubungi Admin</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    toast.info("Nomor WhatsApp admin belum diatur di toko.")
+                  }
+                  className="flex h-11 cursor-pointer items-center justify-center gap-1.5 border border-accent bg-card px-3 text-base font-normal text-accent transition-colors hover:bg-background"
+                >
+                  <Headset className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                  <span>Hubungi Admin</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() =>
-                  toast.info("Nomor WhatsApp admin belum diatur di toko.")
-                }
-                className="flex h-11 cursor-pointer items-center justify-center gap-2 border border-accent bg-card px-4 text-base font-normal text-accent transition-colors hover:bg-background"
+                onClick={() => setConfirmReceiveOpen(true)}
+                className="flex h-11 cursor-pointer items-center justify-center gap-1.5 bg-primary px-3 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
               >
-                <Headset className="h-4 w-4" strokeWidth={1.5} />
-                <span>Hubungi Admin</span>
+                <Check className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                <span>Pesanan Diterima</span>
               </button>
-            )}
-          </div>
+            </div>
+          ) : isDelivered ? (
+            <div className="mx-auto grid max-w-md grid-cols-2 gap-3 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              {adminWaUrl ? (
+                <a
+                  href={adminWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-11 items-center justify-center gap-1.5 border border-accent bg-card px-3 text-base font-normal text-accent transition-colors hover:bg-background"
+                >
+                  <Headset className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                  <span>Hubungi Admin</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    toast.info("Nomor WhatsApp admin belum diatur di toko.")
+                  }
+                  className="flex h-11 cursor-pointer items-center justify-center gap-1.5 border border-accent bg-card px-3 text-base font-normal text-accent transition-colors hover:bg-background"
+                >
+                  <Headset className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                  <span>Hubungi Admin</span>
+                </button>
+              )}
+
+              <Link
+                href="/"
+                className="flex h-11 items-center justify-center bg-primary px-3 text-base font-normal text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                Beli Lagi
+              </Link>
+            </div>
+          ) : (
+            <div className="mx-auto max-w-md p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              {adminWaUrl ? (
+                <a
+                  href={adminWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-11 w-full items-center justify-center gap-2 border border-accent bg-card px-4 text-base font-normal text-accent transition-colors hover:bg-background"
+                >
+                  <Headset className="h-4 w-4" strokeWidth={1.5} />
+                  <span>Hubungi Admin</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    toast.info("Nomor WhatsApp admin belum diatur di toko.")
+                  }
+                  className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 border border-accent bg-card px-4 text-base font-normal text-accent transition-colors hover:bg-background"
+                >
+                  <Headset className="h-4 w-4" strokeWidth={1.5} />
+                  <span>Hubungi Admin</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       ) : null}
 
-      {/* Konfirmasi Batal */}
-      <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+      {/* Konfirmasi Pesanan Diterima */}
+      <Dialog open={confirmReceiveOpen} onOpenChange={setConfirmReceiveOpen}>
         <DialogContent className="max-w-sm rounded-none border-border bg-card p-5 text-foreground">
           <DialogHeader>
             <DialogTitle className="font-serif text-h1 font-normal text-foreground">
-              Batalkan Pesanan?
+              Pesanan Diterima?
             </DialogTitle>
           </DialogHeader>
           <p className="text-base text-muted-foreground">
-            Pesanan yang sudah dibatalkan tidak dapat diaktifkan kembali.
+            Pastikan paket sudah diterima dengan baik dan sesuai pesanan Anda.
           </p>
-          <div className="grid grid-cols-2 gap-2 pt-3">
+          <div className="grid grid-cols-2 gap-2.5 pt-2">
             <button
               type="button"
-              disabled={isCancelling}
-              onClick={() => setCancelOpen(false)}
-              className="flex h-10 cursor-pointer items-center justify-center border border-border bg-card text-base text-primary"
+              disabled={isConfirmingReceive}
+              onClick={() => setConfirmReceiveOpen(false)}
+              className="flex h-10 cursor-pointer items-center justify-center border border-border bg-card text-base text-primary transition-colors hover:bg-secondary disabled:opacity-60"
             >
-              Kembali
+              Belum
             </button>
             <button
               type="button"
-              disabled={isCancelling}
-              onClick={() => void handleCancelOrder()}
-              className="flex h-10 cursor-pointer items-center justify-center gap-2 bg-destructive text-base text-destructive-foreground disabled:opacity-60"
+              disabled={isConfirmingReceive}
+              onClick={() => void handleConfirmReceived()}
+              className="flex h-10 cursor-pointer items-center justify-center gap-2 bg-primary text-base text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
             >
-              {isCancelling ? (
+              {isConfirmingReceive ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                "Ya, Batalkan"
+                "Ya, Diterima"
               )}
             </button>
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Konfirmasi Batal */}
+      {order ? (
+        <CancelOrderDialog
+          open={cancelOpen}
+          onOpenChange={setCancelOpen}
+          orderId={order.id}
+          onCancelled={() => {
+            setOrder((prev) => (prev ? { ...prev, status: "cancelled" } : prev));
+          }}
+        />
+      ) : null}
     </div>
   );
 }

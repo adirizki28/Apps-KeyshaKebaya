@@ -152,8 +152,11 @@ export async function POST(req: NextRequest) {
       0
     );
     const shippingCost = Math.max(0, Math.round(body.shipping.price));
-    const discountAmount = Math.max(0, Math.round(body.discount_amount ?? 0));
-    const totalAmount = Math.max(1, subtotal + shippingCost - discountAmount);
+    const rawDiscount = Number(body.discount_amount ?? 0);
+    const discountAmount = Number.isFinite(rawDiscount)
+      ? Math.max(0, Math.min(Math.round(rawDiscount), subtotal))
+      : 0;
+    const totalAmount = Math.max(1, subtotal - discountAmount + shippingCost);
 
     const orderNumber = generateOrderNumber();
     const midtransOrderId = orderNumber;
